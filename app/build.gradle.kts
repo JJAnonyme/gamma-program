@@ -16,11 +16,21 @@ android {
         versionName = "0.1"
     }
 
+    // A fixed key kept in the project, so every future build installs over the previous one.
+    // Personal sideload app only: this key is not secret and is not used for any store.
+    signingConfigs {
+        create("personal") {
+            storeFile = file("signing.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
-            // Signed with the debug key so it can be sideloaded without a store account.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("personal")
         }
     }
     compileOptions {

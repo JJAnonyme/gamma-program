@@ -5,5 +5,5 @@ local.properties
 *.iml
 .kotlin/
 captures/
-*.keystore
-!debug.keystore
+*.jks
+*.apk
