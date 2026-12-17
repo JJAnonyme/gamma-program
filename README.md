@@ -28,3 +28,8 @@ The core tests need only a JDK: `./gradlew -PcoreOnly :core:test`
 The app needs the Android SDK, from Android Studio or the command-line tools:
 `./gradlew :app:assembleRelease`, which writes `app/build/outputs/apk/release/app-release.apk`.
 Copy that file to the phone and open it to install. Android asks you to allow installs from that source once.
+
+## Automatic builds
+
+Every push to `main` builds the app on GitHub (see `.github/workflows/build.yml`) and puts `Training.apk` on the
+repository's **Releases → Latest build** page. Open that page on your phone to install or update.
