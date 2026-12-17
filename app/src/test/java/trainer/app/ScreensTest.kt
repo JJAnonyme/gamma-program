@@ -4,6 +4,7 @@ import app.cash.paparazzi.DeviceConfig
 import app.cash.paparazzi.Paparazzi
 import org.junit.Rule
 import org.junit.Test
+import trainer.app.ui.SetEditor
 import trainer.app.ui.TodayScreen
 import trainer.app.ui.TrainingTheme
 import trainer.app.ui.WorkoutScreen
@@ -59,5 +60,14 @@ class ScreensTest {
             .withOp(Op(2, Tabs.LOG, Op.UPSERT, SetLog(active.sessionId, active.date, "DB RDL", 2, 40.0, 6).toRow()))
         RestTimer.start(paparazzi.context, 0, "") // no-op; bar hidden
         paparazzi.snapshot { TrainingTheme { WorkoutScreen(repo, AppState(data = withSets, active = active), onLeave = {}) } }
+    }
+
+    @Test
+    fun keypad() {
+        paparazzi.snapshot {
+            TrainingTheme {
+                SetEditor("DB RDL · set 3", 40.0, 6, false, 5.0, true, "reps", {}, { _, _ -> })
+            }
+        }
     }
 }

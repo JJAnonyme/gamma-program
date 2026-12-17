@@ -244,10 +244,7 @@ fun BlackDialog(
     )
 }
 
-/**
- * Change a number without the keyboard: big − / + buttons with the given step,
- * plus a text field for jumps.
- */
+/** One number typed on the in-app keypad, in a dialog. */
 @Composable
 fun NumberDialog(
     title: String,
@@ -258,32 +255,23 @@ fun NumberDialog(
     onDismiss: () -> Unit,
     onConfirm: (Double?) -> Unit,
 ) {
-    var text by remember { mutableStateOf(fmtNum(initial)) }
-    fun bump(d: Double) {
-        val v = (text.toDoubleOrNull() ?: 0.0) + d
-        text = fmtNum(maxOf(0.0, v))
-    }
+    val e = remember { NumEntry(initial, decimals = step % 1.0 != 0.0 || unit == "lb") }
     BlackDialog(
         title = title,
         onDismiss = onDismiss,
         buttons = {
             RedButton("Cancel", onDismiss)
-            RedButton("OK", { onConfirm(text.toDoubleOrNull()) }, strong = true)
+            RedButton("OK", { onConfirm(e.value) }, strong = true)
         },
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Pressable({ bump(-step) }, Modifier.size(64.dp)) { Text("−", fontSize = 28.sp, color = Ink.Text) }
-                Field(
-                    text, { v -> text = v.filter { it.isDigit() || it == '.' } },
-                    modifier = Modifier.weight(1f),
-                    keyboardType = KeyboardType.Decimal,
-                    textStyle = MaterialTheme.typography.headlineMedium.copy(textAlign = TextAlign.Center, fontWeight = FontWeight.SemiBold, color = Ink.Text),
-                    suffix = unit,
-                )
-                Pressable({ bump(step) }, Modifier.size(64.dp)) { Text("+", fontSize = 28.sp, color = Ink.Text) }
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            ValueReadout(unit, e.text, unit, true, {}, Modifier.fillMaxWidth())
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                RedButton("− ${fmtNum(step)}", { e.step(-step) }, Modifier.weight(1f))
+                if (allowBlank) RedButton("BW", { e.clear() }, Modifier.weight(1f))
+                RedButton("+ ${fmtNum(step)}", { e.step(step) }, Modifier.weight(1f))
             }
-            if (allowBlank) RedButton("Bodyweight / no weight", { onConfirm(null) }, Modifier.fillMaxWidth())
+            Keypad({ e.key(it) }, decimals = step % 1.0 != 0.0 || unit == "lb")
         }
     }
 }

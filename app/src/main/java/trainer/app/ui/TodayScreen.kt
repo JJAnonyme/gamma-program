@@ -186,6 +186,13 @@ private fun ActivityDialog(onDismiss: () -> Unit, onSave: (String, Int?, String,
     var minutes by remember { mutableStateOf("") }
     var intensity by remember { mutableStateOf("moderate") }
     var notes by remember { mutableStateOf("") }
+    var askMinutes by remember { mutableStateOf(false) }
+    if (askMinutes) {
+        NumberDialog("Minutes", minutes.toDoubleOrNull(), 5.0, "min", false, { askMinutes = false }) { v ->
+            minutes = v?.toInt()?.toString() ?: ""
+            askMinutes = false
+        }
+    }
     BlackDialog(
         title = "Log activity (today)",
         onDismiss = onDismiss,
@@ -198,7 +205,7 @@ private fun ActivityDialog(onDismiss: () -> Unit, onSave: (String, Int?, String,
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("ultimate", "climbing", "conditioning", "other").forEach { s -> Choice(s, sport == s, { sport = s }, Modifier.padding(bottom = 8.dp)) }
             }
-            Field(minutes, { v -> minutes = v.filter(Char::isDigit) }, label = "Minutes", keyboardType = KeyboardType.Number)
+            RedButton(if (minutes.isEmpty()) "Minutes: tap to set" else "$minutes min", { askMinutes = true }, Modifier.fillMaxWidth())
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("easy", "moderate", "hard").forEach { s -> Choice(s, intensity == s, { intensity = s }, Modifier.padding(bottom = 8.dp)) }
             }

@@ -201,34 +201,35 @@ fun WorkoutScreen(repo: Repository, state: AppState, onLeave: () -> Unit) {
         rest?.let { r ->
             RestBar(r.endsAt, r.totalSec, r.label, Modifier.align(Alignment.BottomCenter))
         }
+
+        // The keypad panel sits over everything, including the rest bar.
+        editing?.let { e ->
+            val item = active.items[e.itemIndex]
+            val ex = data.exercise(item.exercise)
+            val p = planFor(e.itemIndex, e.set)
+            SetEditor(
+                title = "${item.exercise} · set ${e.set}",
+                weight = p.weightLb,
+                reps = p.reps,
+                startOnReps = e.field == "reps",
+                weightStep = ex?.incrementLb ?: Planner.DEFAULT_INCREMENT_LB,
+                showWeight = ex?.loadType != LoadType.TIME,
+                repsUnit = if (ex?.loadType == LoadType.TIME) "s" else "reps",
+                onDismiss = { editing = null },
+                onDone = { w, r ->
+                    drafts["${e.itemIndex}:${e.set}"] = SetPlan(w, r)
+                    // A new weight usually applies to the remaining sets too.
+                    if (w != p.weightLb) for (s in e.set + 1..item.sets) {
+                        val k = "${e.itemIndex}:$s"
+                        drafts[k] = (drafts[k] ?: planFor(e.itemIndex, s)).copy(weightLb = w)
+                    }
+                    editing = null
+                },
+            )
+        }
     }
 
     // ---------------------------------------------------------------- dialogs
-
-    editing?.let { e ->
-        val item = active.items[e.itemIndex]
-        val ex = data.exercise(item.exercise)
-        val p = planFor(e.itemIndex, e.set)
-        val isWeight = e.field == "weight"
-        NumberDialog(
-            title = "${item.exercise} · set ${e.set}",
-            initial = if (isWeight) p.weightLb else p.reps?.toDouble(),
-            step = if (isWeight) ex?.incrementLb ?: Planner.DEFAULT_INCREMENT_LB else 1.0,
-            unit = if (isWeight) "lb" else if (ex?.loadType == LoadType.TIME) "s" else "reps",
-            allowBlank = isWeight,
-            onDismiss = { editing = null },
-            onConfirm = { v ->
-                val newPlan = if (isWeight) p.copy(weightLb = v) else p.copy(reps = v?.toInt())
-                drafts["${e.itemIndex}:${e.set}"] = newPlan
-                // A new weight usually applies to the remaining sets too.
-                if (isWeight) for (s in e.set + 1..item.sets) {
-                    val k = "${e.itemIndex}:$s"
-                    drafts[k] = (drafts[k] ?: planFor(e.itemIndex, s)).copy(weightLb = v)
-                }
-                editing = null
-            },
-        )
-    }
 
     logEdit?.let { log ->
         LoggedSetDialog(
