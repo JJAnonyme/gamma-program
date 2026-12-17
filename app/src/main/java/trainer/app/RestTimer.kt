@@ -20,9 +20,6 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
-import android.os.VibrationEffect
-import android.os.Vibrator
-import android.os.VibratorManager
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlin.math.PI
@@ -209,33 +206,47 @@ class RestTimerService : Service() {
     }
 }
 
-/** A short synthesized two-note chime on the alarm stream, plus a vibration. */
+/**
+ * One soft, quick three-note chime: D6 → F#6 → E6, played on the alarm stream. No vibration.
+ * Synthesized in code (a sine with a faint overtone and a gentle attack), so there is no sound file.
+ */
 object Chime {
     private const val RATE = 44100
+
+    /** (start time s, frequency Hz, decay rate): the last note rings a little longer. */
+    private val NOTES = listOf(
+        Triple(0.00, 1174.66, 11.0), // D6
+        Triple(0.09, 1479.98, 11.0), // F#6
+        Triple(0.18, 1318.51, 5.5),  // E6
+    )
+    private const val LENGTH_S = 1.0
+    private const val LOUDNESS = 0.55 // of full scale: soft, but still clear in a gym
+
     private val pcm: ShortArray by lazy { synth() }
 
     private fun synth(): ShortArray {
-        val notes = listOf(0.0 to 1318.5, 0.18 to 1760.0, 0.6 to 1318.5, 0.78 to 1760.0) // E6, A6, twice
-        val total = (RATE * 1.5).toInt()
+        val total = (RATE * LENGTH_S).toInt()
         val out = DoubleArray(total)
-        for ((start, f) in notes) {
+        for ((start, f, decay) in NOTES) {
             val s0 = (start * RATE).toInt()
-            for (i in 0 until (RATE * 0.6).toInt()) {
-                val idx = s0 + i
-                if (idx >= total) break
-                val t = i.toDouble() / RATE
-                val env = exp(-t * 7) * minOf(1.0, t * 400)
-                out[idx] += env * (sin(2 * PI * f * t) + 0.3 * sin(2 * PI * 2 * f * t))
+            for (idx in s0 until total) {
+                val t = (idx - s0).toDouble() / RATE
+                val attack = minOf(1.0, t / 0.008) // 8 ms fade-in: no click
+                val env = attack * exp(-t * decay)
+                out[idx] += env * (sin(2 * PI * f * t) + 0.08 * sin(2 * PI * 2 * f * t))
             }
         }
+        // Fade the very end to silence.
+        val tail = (RATE * 0.05).toInt()
+        for (i in 0 until tail) out[total - 1 - i] *= i.toDouble() / tail
         val peak = out.maxOf { kotlin.math.abs(it) }.coerceAtLeast(1e-6)
-        return ShortArray(total) { (out[it] / peak * 0.9 * Short.MAX_VALUE).toInt().toShort() }
+        return ShortArray(total) { (out[it] / peak * LOUDNESS * Short.MAX_VALUE).toInt().toShort() }
     }
 
     fun play(context: Context) {
         val app = context.applicationContext
         val pm = app.getSystemService(PowerManager::class.java)
-        val wl = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "gammaprogram:chime").apply { acquire(5000) }
+        val wl = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "gammaprogram:chime").apply { acquire(3000) }
         val attrs = AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_ALARM)
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
@@ -245,7 +256,6 @@ object Chime {
             .setAudioAttributes(attrs)
             .build()
         am.requestAudioFocus(focus)
-        vibrate(app)
         val data = pcm
         val track = AudioTrack.Builder()
             .setAudioAttributes(attrs)
@@ -266,22 +276,6 @@ object Chime {
             track.release()
             am.abandonAudioFocusRequest(focus)
             if (wl.isHeld) wl.release()
-        }, 1700)
-    }
-
-    private fun vibrate(context: Context) {
-        val v: Vibrator = if (Build.VERSION.SDK_INT >= 31) {
-            context.getSystemService(VibratorManager::class.java).defaultVibrator
-        } else {
-            @Suppress("DEPRECATION")
-            context.getSystemService(Vibrator::class.java)
-        }
-        val effect = VibrationEffect.createWaveform(longArrayOf(0, 250, 150, 250), -1)
-        if (Build.VERSION.SDK_INT >= 33) {
-            v.vibrate(effect, android.os.VibrationAttributes.createForUsage(android.os.VibrationAttributes.USAGE_ALARM))
-        } else {
-            @Suppress("DEPRECATION")
-            v.vibrate(effect, AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build())
-        }
+        }, (LENGTH_S * 1000).toLong() + 150)
     }
 }
