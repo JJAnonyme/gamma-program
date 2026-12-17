@@ -48,12 +48,16 @@ object RestTimer {
 
     fun addSeconds(context: Context, delta: Int) {
         val s = _state.value ?: return
-        val endsAt = maxOf(System.currentTimeMillis() + 1000, s.endsAt + delta * 1000L)
+        val endsAt = s.endsAt + delta * 1000L
+        // Shortened to nothing: the rest is over and you're looking at the phone, so end it quietly.
+        if (endsAt <= System.currentTimeMillis() + 1000) return skip(context)
         _state.value = s.copy(endsAt = endsAt, totalSec = maxOf(1, s.totalSec + delta))
         send(context, RestTimerService.ACTION_START)
     }
 
     fun skip(context: Context) {
+        // Disarm first, synchronously, so an alarm already on its way can't ring.
+        Armed.set(context, 0L)
         if (_state.value == null) return
         _state.value = null
         send(context, RestTimerService.ACTION_STOP)
@@ -72,6 +76,25 @@ object RestTimer {
     }
 }
 
+/**
+ * The one end time allowed to ring, saved on disk so it survives the app being killed.
+ * Every way a rest can end (ringing, Skip, a new or changed timer) replaces or clears it, so a
+ * stale alarm or the backup firing a second time finds no match and stays silent.
+ */
+internal object Armed {
+    private fun prefs(c: Context) = c.applicationContext.getSharedPreferences("rest_timer", Context.MODE_PRIVATE)
+    fun get(c: Context): Long = prefs(c).getLong("endsAt", 0L)
+    fun set(c: Context, endsAt: Long) { prefs(c).edit().putLong("endsAt", endsAt).commit() }
+
+    /** True exactly once for the armed end time, then disarms. */
+    @Synchronized
+    fun claim(c: Context, endsAt: Long): Boolean {
+        if (endsAt <= 0L || get(c) != endsAt) return false
+        set(c, 0L)
+        return true
+    }
+}
+
 class RestTimerService : Service() {
     companion object {
         const val ACTION_START = "start"
@@ -84,7 +107,6 @@ class RestTimerService : Service() {
     }
 
     private val handler = Handler(Looper.getMainLooper())
-    private var firedFor = 0L
     private val backup = Runnable { fire(RestTimer.state.value?.endsAt ?: 0L) }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -109,7 +131,7 @@ class RestTimerService : Service() {
         when (intent?.action) {
             ACTION_START -> state?.let { schedule(it.endsAt) } ?: stop()
             ACTION_ADD -> RestTimer.addSeconds(this, 15)
-            ACTION_STOP -> { RestTimer.clear(); stop() }
+            ACTION_STOP -> { Armed.set(this, 0L); RestTimer.clear(); stop() }
             ACTION_FIRE -> fire(intent.getLongExtra(EXTRA_ENDS_AT, 0L))
             else -> if (state == null) stop()
         }
@@ -156,6 +178,7 @@ class RestTimerService : Service() {
     }
 
     private fun schedule(endsAt: Long) {
+        Armed.set(this, endsAt)
         getSystemService(NotificationManager::class.java).notify(NOTIF_ID, buildNotification(RestTimer.state.value))
         val am = getSystemService(AlarmManager::class.java)
         val pi = firePendingIntent(endsAt)
@@ -178,15 +201,12 @@ class RestTimerService : Service() {
     )
 
     private fun fire(endsAt: Long) {
-        val current = RestTimer.state.value
-        // If the app process was killed mid-rest, the alarm still arrives: ring if it's on time.
-        val orphan = current == null && endsAt > 0 && System.currentTimeMillis() - endsAt < 60_000
-        // Otherwise ignore stale alarms (timer was extended or skipped since).
-        if (firedFor == endsAt || (!orphan && (current == null || current.endsAt != endsAt))) {
-            if (current == null) stop()
+        // Rings only for the armed end time, and only once, even if the alarm and the backup
+        // arrive together or the app was killed and restarted in between.
+        if (!Armed.claim(this, endsAt)) {
+            if (RestTimer.state.value == null) stop()
             return
         }
-        firedFor = endsAt
         handler.removeCallbacks(backup)
         Chime.play(this)
         RestTimer.clear()

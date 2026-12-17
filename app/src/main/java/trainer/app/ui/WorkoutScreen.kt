@@ -40,6 +40,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -243,7 +244,13 @@ fun WorkoutScreen(repo: Repository, state: AppState, onLeave: () -> Unit) {
             step = data.exercise(log.exercise)?.incrementLb ?: Planner.DEFAULT_INCREMENT_LB,
             onDismiss = { logEdit = null },
             onSave = { w, r -> repo.logSet(log.exercise, log.set, w, r, log.notes); logEdit = null },
-            onDelete = { repo.unlogSet(log.exercise, log.set); logEdit = null },
+            onDelete = {
+                // Undoing the latest set also cancels the rest it started; undoing an older one doesn't.
+                val latest = mine.maxByOrNull { it.loggedAt }
+                repo.unlogSet(log.exercise, log.set)
+                if (latest != null && latest.exercise == log.exercise && latest.set == log.set) RestTimer.skip(context)
+                logEdit = null
+            },
         )
     }
 
@@ -475,7 +482,7 @@ private fun CheckCircle(done: Boolean, active: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun RestBar(endsAt: Long, totalSec: Int, label: String, modifier: Modifier) {
+fun RestBar(endsAt: Long, totalSec: Int, label: String, modifier: Modifier, insetForNavBar: Boolean = true, onOpen: (() -> Unit)? = null) {
     val context = LocalContext.current
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(endsAt) {
@@ -489,8 +496,9 @@ private fun RestBar(endsAt: Long, totalSec: Int, label: String, modifier: Modifi
     val shape = RoundedCornerShape(22.dp)
     // Floating card above the content, like an iOS mini player.
     Column(
-        modifier.navigationBarsPadding().padding(horizontal = 12.dp, vertical = 10.dp).fillMaxWidth()
-            .background(Ink.Black, shape).border(1.dp, Ink.Red, shape),
+        (if (insetForNavBar) modifier.navigationBarsPadding() else modifier).padding(horizontal = 12.dp, vertical = 10.dp).fillMaxWidth()
+            .background(Ink.Black, shape).border(1.dp, Ink.Red, shape)
+            .let { m -> if (onOpen != null) m.clip(shape).clickable(onClick = onOpen) else m },
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 18.dp, end = 12.dp, top = 12.dp, bottom = 10.dp)) {
             Column(Modifier.weight(1f)) {

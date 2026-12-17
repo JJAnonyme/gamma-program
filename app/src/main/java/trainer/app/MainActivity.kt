@@ -37,6 +37,8 @@ import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import trainer.app.ui.HistoryScreen
+import trainer.app.ui.RestBar
+import androidx.compose.ui.Alignment
 import trainer.app.ui.ProgressionScreen
 import trainer.app.ui.SettingsScreen
 import trainer.app.ui.TodayScreen
@@ -104,6 +106,14 @@ class MainActivity : ComponentActivity() {
                                 "settings" -> SettingsScreen(repo, state)
                                 "progress" -> ProgressionScreen(state)
                                 else -> TodayScreen(repo, state, onOpenWorkout = { inWorkout = true })
+                            }
+                            // A rest still running after leaving the workout stays visible and can be skipped.
+                            val rest by RestTimer.state.collectAsStateWithLifecycle()
+                            rest?.let { r ->
+                                RestBar(
+                                    r.endsAt, r.totalSec, r.label, Modifier.align(Alignment.BottomCenter), insetForNavBar = false,
+                                    onOpen = if (state.active != null) ({ inWorkout = true }) else null,
+                                )
                             }
                         }
                     }

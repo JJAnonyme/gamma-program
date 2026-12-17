@@ -192,9 +192,12 @@ class Repository(context: Context) {
     }
 
     /** Remove a past workout and all its sets, here and in the sheet. */
-    fun deleteSession(sessionId: String) {
+    fun deleteSession(sessionId: String, context: Context? = null) {
         val s = _state.value
-        if (s.active?.sessionId == sessionId) update { it.copy(active = null) }
+        if (s.active?.sessionId == sessionId) {
+            update { it.copy(active = null) }
+            context?.let { RestTimer.skip(it) }
+        }
         s.data.logs.filter { it.sessionId == sessionId }.forEach { unlogSetOf(sessionId, it.exercise, it.set) }
         queue(Tabs.SESSIONS, Op.DELETE, mapOf("session_id" to sessionId))
     }

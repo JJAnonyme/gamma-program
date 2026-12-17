@@ -54,12 +54,13 @@ fun HistoryScreen(repo: Repository?, state: AppState) {
     val byMonth = entries.groupBy { it.date.withDayOfMonth(1) }
     val open = remember { mutableStateMapOf<String, Boolean>() }
     var deleting by remember { mutableStateOf<Entry?>(null) }
+    val context = androidx.compose.ui.platform.LocalContext.current
     val monthFmt = DateTimeFormatter.ofPattern("MMMM yyyy")
 
     deleting?.let { e ->
         ConfirmDelete(e, onDismiss = { deleting = null }) {
             when (e) {
-                is Entry.S -> repo?.deleteSession(e.s.id)
+                is Entry.S -> repo?.deleteSession(e.s.id, context)
                 is Entry.A -> repo?.deleteActivity(e.a.id)
             }
             open.remove(e.key)
