@@ -1,0 +1,64 @@
+package trainer.core
+
+import java.time.LocalDate
+
+/** One exercise in today's session. Starts as a copy of the program row; swaps and additions change it. */
+data class SessionItem(
+    val exercise: String,
+    val sets: Int,
+    val repMin: Int?,
+    val repMax: Int?,
+    val restSec: Int?,
+    val notes: String = "",
+)
+
+/**
+ * The workout in progress. Only the shape of the session (which exercises, how many sets) lives here;
+ * every logged set goes straight to the Log tab.
+ */
+data class ActiveSession(
+    val sessionId: String,
+    val date: LocalDate,
+    val workout: String,
+    val gym: String,
+    val startTime: String,
+    val items: List<SessionItem>,
+) {
+    fun replaceItem(index: Int, item: SessionItem) = copy(items = items.toMutableList().also { it[index] = item })
+    fun removeItem(index: Int) = copy(items = items.toMutableList().also { it.removeAt(index) })
+    fun addItem(item: SessionItem) = copy(items = items + item)
+    fun moveItem(from: Int, to: Int): ActiveSession {
+        if (to !in items.indices) return this
+        val l = items.toMutableList()
+        l.add(to, l.removeAt(from))
+        return copy(items = l)
+    }
+
+    /** done = every planned set logged; partial otherwise. */
+    fun status(logs: List<SetLog>): String {
+        val mine = logs.filter { it.sessionId == sessionId }
+        val complete = items.isNotEmpty() && items.all { item ->
+            mine.count { it.exercise.equals(item.exercise, ignoreCase = true) } >= item.sets
+        }
+        return if (complete) SessionStatus.DONE else SessionStatus.PARTIAL
+    }
+
+    companion object {
+        fun start(
+            data: TrainingData,
+            workout: String,
+            date: LocalDate,
+            gym: String,
+            startTime: String,
+        ): ActiveSession {
+            val rows = Planner.workoutRows(data.program, workout, date)
+            val items = rows.map { SessionItem(it.exercise, it.sets, it.repMin, it.repMax, it.restSec, it.notes) }
+            return ActiveSession(Planner.newSessionId(date, data.sessions), date, workout, gym, startTime, items)
+        }
+
+        /** A new item for an exercise not in the program: 3 sets, reps from history or 8-12. */
+        fun itemFor(exercise: Exercise?, name: String, template: SessionItem? = null): SessionItem =
+            if (template != null) template.copy(exercise = name, restSec = null, notes = "")
+            else SessionItem(name, 3, if (exercise?.loadType == LoadType.TIME) 20 else 8, if (exercise?.loadType == LoadType.TIME) 30 else 12, null)
+    }
+}
