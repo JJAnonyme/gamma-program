@@ -1,0 +1,246 @@
+package trainer.app
+
+import android.content.Context
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import org.json.JSONArray
+import org.json.JSONObject
+import trainer.core.ActiveSession
+import trainer.core.Activity
+import trainer.core.Op
+import trainer.core.Row
+import trainer.core.Session
+import trainer.core.SessionItem
+import trainer.core.SessionStatus
+import trainer.core.SetLog
+import trainer.core.Tabs
+import trainer.core.TrainingData
+import trainer.core.tableToRows
+import java.io.File
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
+import java.util.UUID
+
+data class Settings(val scriptUrl: String = "", val token: String = "", val lastGym: String = "") {
+    val connected get() = scriptUrl.isNotBlank() && token.isNotBlank()
+}
+
+data class SyncStatus(val running: Boolean = false, val lastOkAt: Long? = null, val error: String? = null)
+
+data class AppState(
+    val data: TrainingData = TrainingData(),
+    val active: ActiveSession? = null,
+    val settings: Settings = Settings(),
+    val sync: SyncStatus = SyncStatus(),
+    val nextOpId: Long = 1,
+)
+
+/**
+ * Single source of truth on the phone. Everything is saved locally first; changes are queued as ops
+ * and pushed to the sheet in the background, so a dropped connection never loses a set.
+ */
+class Repository(context: Context) {
+    private val file = File(context.filesDir, "state.json")
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val saveLock = Mutex()
+    private val syncLock = Mutex()
+    private var pendingSync: Job? = null
+
+    private val _state = MutableStateFlow(load())
+    val state: StateFlow<AppState> = _state
+
+    private val hhmm = DateTimeFormatter.ofPattern("HH:mm")
+    private val hhmmss = DateTimeFormatter.ofPattern("HH:mm:ss")
+
+    // ---------------------------------------------------------------- state plumbing
+
+    @Synchronized
+    private fun update(f: (AppState) -> AppState) {
+        _state.value = f(_state.value)
+        val snapshot = _state.value
+        scope.launch { saveLock.withLock { write(snapshot) } }
+    }
+
+    private fun queue(tab: String, kind: String, row: Row) {
+        update { s -> s.copy(data = s.data.withOp(Op(s.nextOpId, tab, kind, row)), nextOpId = s.nextOpId + 1) }
+        requestSync()
+    }
+
+    /** Push and pull soon; repeated calls within the delay collapse into one request. */
+    fun requestSync(delayMs: Long = 1200) {
+        pendingSync?.cancel()
+        pendingSync = scope.launch {
+            delay(delayMs)
+            syncNow()
+        }
+    }
+
+    suspend fun syncNow() {
+        val settings = _state.value.settings
+        if (!settings.connected) {
+            update { it.copy(sync = it.sync.copy(error = "Not connected to the sheet yet (Settings).")) }
+            return
+        }
+        syncLock.withLock {
+            update { it.copy(sync = it.sync.copy(running = true)) }
+            val ops = _state.value.data.pending
+            try {
+                val result = SheetClient(settings.scriptUrl.trim(), settings.token.trim()).sync(ops)
+                val done = result.applied + result.failed.keys
+                update { s ->
+                    s.copy(
+                        data = TrainingData(
+                            tables = result.tables.mapValues { (_, grid) -> tableToRows(grid) },
+                            pending = s.data.pending.filter { it.id !in done },
+                        ),
+                        sync = SyncStatus(
+                            running = false,
+                            lastOkAt = System.currentTimeMillis(),
+                            error = result.failed.values.firstOrNull()?.let { "Sheet rejected a change: $it" },
+                        ),
+                    )
+                }
+            } catch (e: Exception) {
+                update { it.copy(sync = it.sync.copy(running = false, error = e.message ?: e.javaClass.simpleName)) }
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- settings
+
+    fun saveSettings(url: String, token: String) {
+        update { it.copy(settings = it.settings.copy(scriptUrl = url.trim(), token = token.trim())) }
+        requestSync(0)
+    }
+
+    // ---------------------------------------------------------------- workouts
+
+    fun startSession(workout: String, gym: String) {
+        val now = LocalTime.now().format(hhmm)
+        val s0 = _state.value
+        val active = ActiveSession.start(s0.data, workout, LocalDate.now(), gym, now)
+        update { it.copy(active = active, settings = it.settings.copy(lastGym = gym)) }
+        queue(
+            Tabs.SESSIONS, Op.UPSERT,
+            Session(active.sessionId, active.date, workout, SessionStatus.IN_PROGRESS, gym, "", now).toRow(),
+        )
+    }
+
+    fun updateActive(f: (ActiveSession) -> ActiveSession) {
+        update { s -> s.copy(active = s.active?.let(f)) }
+    }
+
+    fun logSet(exercise: String, setNumber: Int, weightLb: Double?, reps: Int?, notes: String = "") {
+        val a = _state.value.active ?: return
+        val log = SetLog(a.sessionId, a.date, exercise, setNumber, weightLb, reps, notes, LocalTime.now().format(hhmmss))
+        queue(Tabs.LOG, Op.UPSERT, log.toRow())
+    }
+
+    fun unlogSet(exercise: String, setNumber: Int) {
+        val a = _state.value.active ?: return
+        queue(Tabs.LOG, Op.DELETE, mapOf("session_id" to a.sessionId, "exercise" to exercise, "set" to setNumber.toString()))
+    }
+
+    fun finishSession(climbing: String, notes: String) {
+        val s = _state.value
+        val a = s.active ?: return
+        val status = a.status(s.data.logs)
+        val end = LocalTime.now().format(hhmm)
+        update { it.copy(active = null) }
+        queue(
+            Tabs.SESSIONS, Op.UPSERT,
+            Session(a.sessionId, a.date, a.workout, status, a.gym, climbing, a.startTime, end, notes).toRow(),
+        )
+        if (climbing == "before" || climbing == "after") {
+            logActivity(a.date, "climbing", null, "", "${climbing.replaceFirstChar { it.uppercase() }} workout ${a.workout}.")
+        }
+    }
+
+    /** Throw the session away entirely (only offered when nothing worth keeping was logged). */
+    fun discardSession() {
+        val s = _state.value
+        val a = s.active ?: return
+        update { it.copy(active = null) }
+        s.data.logs.filter { it.sessionId == a.sessionId }.forEach { unlogSetOf(a.sessionId, it.exercise, it.set) }
+        queue(Tabs.SESSIONS, Op.DELETE, mapOf("session_id" to a.sessionId))
+    }
+
+    private fun unlogSetOf(sessionId: String, exercise: String, set: Int) =
+        queue(Tabs.LOG, Op.DELETE, mapOf("session_id" to sessionId, "exercise" to exercise, "set" to set.toString()))
+
+    fun logActivity(date: LocalDate, sport: String, minutes: Int?, intensity: String, notes: String) {
+        val id = UUID.randomUUID().toString().take(8)
+        queue(Tabs.ACTIVITIES, Op.UPSERT, Activity(id, date, sport, minutes, intensity, notes, "manual").toRow())
+    }
+
+    // ---------------------------------------------------------------- persistence
+
+    private fun write(s: AppState) {
+        val o = JSONObject()
+        o.put("version", 1)
+        o.put("settings", JSONObject().put("scriptUrl", s.settings.scriptUrl).put("token", s.settings.token).put("lastGym", s.settings.lastGym))
+        o.put("nextOpId", s.nextOpId)
+        o.put("tables", JSONObject().also { t -> s.data.tables.forEach { (name, rows) -> t.put(name, JSONArray(rows.map { JSONObject(it) })) } })
+        o.put("pending", JSONArray(s.data.pending.map { JSONObject().put("id", it.id).put("tab", it.tab).put("kind", it.kind).put("row", JSONObject(it.row)) }))
+        s.active?.let { a ->
+            o.put(
+                "active",
+                JSONObject().put("sessionId", a.sessionId).put("date", a.date.toString()).put("workout", a.workout)
+                    .put("gym", a.gym).put("startTime", a.startTime)
+                    .put("items", JSONArray(a.items.map { i ->
+                        JSONObject().put("exercise", i.exercise).put("sets", i.sets)
+                            .put("repMin", i.repMin ?: JSONObject.NULL).put("repMax", i.repMax ?: JSONObject.NULL)
+                            .put("restSec", i.restSec ?: JSONObject.NULL).put("notes", i.notes)
+                    })),
+            )
+        }
+        val tmp = File(file.parentFile, file.name + ".tmp")
+        tmp.writeText(o.toString())
+        tmp.renameTo(file)
+    }
+
+    private fun load(): AppState {
+        if (!file.exists()) return AppState()
+        return try {
+            val o = JSONObject(file.readText())
+            val st = o.optJSONObject("settings") ?: JSONObject()
+            val tables = o.optJSONObject("tables")?.let { t ->
+                t.keys().asSequence().associateWith { name -> t.getJSONArray(name).let { a -> (0 until a.length()).map { rowOf(a.getJSONObject(it)) } } }
+            } ?: emptyMap()
+            val pending = o.optJSONArray("pending")?.let { a ->
+                (0 until a.length()).map { a.getJSONObject(it) }.map { Op(it.getLong("id"), it.getString("tab"), it.getString("kind"), rowOf(it.getJSONObject("row"))) }
+            } ?: emptyList()
+            val active = o.optJSONObject("active")?.let { a ->
+                val items = a.getJSONArray("items").let { arr ->
+                    (0 until arr.length()).map { arr.getJSONObject(it) }.map { i ->
+                        SessionItem(i.getString("exercise"), i.getInt("sets"), i.optIntOrNull("repMin"), i.optIntOrNull("repMax"), i.optIntOrNull("restSec"), i.optString("notes"))
+                    }
+                }
+                ActiveSession(a.getString("sessionId"), LocalDate.parse(a.getString("date")), a.getString("workout"), a.optString("gym"), a.optString("startTime"), items)
+            }
+            AppState(
+                data = TrainingData(tables, pending),
+                active = active,
+                settings = Settings(st.optString("scriptUrl"), st.optString("token"), st.optString("lastGym")),
+                nextOpId = o.optLong("nextOpId", (pending.maxOfOrNull { it.id } ?: 0) + 1),
+            )
+        } catch (e: Exception) {
+            // Keep the broken file for inspection rather than overwriting it silently.
+            file.copyTo(File(file.parentFile, "state.broken.json"), overwrite = true)
+            AppState(sync = SyncStatus(error = "Saved data could not be read: ${e.message}"))
+        }
+    }
+
+    private fun rowOf(o: JSONObject): Row = o.keys().asSequence().associateWith { o.optString(it, "") }
+
+    private fun JSONObject.optIntOrNull(key: String): Int? = if (isNull(key) || !has(key)) null else optInt(key)
+}
