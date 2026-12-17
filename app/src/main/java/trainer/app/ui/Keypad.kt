@@ -70,8 +70,8 @@ fun Keypad(onKey: (String) -> Unit, decimals: Boolean, modifier: Modifier = Modi
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 row.forEach { k ->
                     if (k.isEmpty()) Spacer(Modifier.weight(1f).height(56.dp))
-                    else Pressable({ onKey(k) }, Modifier.weight(1f).height(56.dp), border = Ink.RedFaint) {
-                        Text(k, fontSize = 24.sp, color = Ink.Text, fontWeight = FontWeight.Light)
+                    else Pressable({ onKey(k) }, Modifier.weight(1f).height(54.dp), border = Ink.Hairline) {
+                        Text(k, style = T.Title2.copy(fontWeight = FontWeight.Normal), color = Ink.Text)
                     }
                 }
             }
@@ -88,10 +88,10 @@ fun ValueReadout(label: String, text: String, unit: String, active: Boolean, onC
         borderWidth = if (active) 1.5.dp else 1.dp,
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(label.uppercase(), fontSize = 11.sp, letterSpacing = 1.5.sp, color = Ink.TextDim)
+            Text(label.uppercase(), style = T.Caption.copy(letterSpacing = 0.8.sp), color = Ink.TextDim)
             Text(
                 (text.ifEmpty { "—" }) + " $unit",
-                fontSize = 28.sp, fontWeight = FontWeight.Light,
+                style = T.Title.copy(fontWeight = FontWeight.Normal),
                 color = if (active) Ink.Text else Ink.TextMid,
             )
         }
@@ -115,7 +115,7 @@ fun BottomPanel(onDismiss: () -> Unit, content: @Composable () -> Unit) {
                 // Swallow taps so they don't close the panel.
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
                 .navigationBarsPadding()
-                .padding(16.dp),
+                .padding(start = Margin, end = Margin, top = 18.dp, bottom = 16.dp),
         ) { content() }
     }
 }
@@ -141,7 +141,7 @@ fun SetEditor(
     var onReps by remember { mutableStateOf(startOnReps || !showWeight) }
     val cur = if (onReps) r else w
     BottomPanel(onDismiss) {
-        Text(title, color = Ink.TextMid, fontSize = 14.sp, modifier = Modifier.padding(bottom = 12.dp))
+        Text(title, style = T.Headline, color = Ink.Text, modifier = Modifier.fillMaxWidth().padding(bottom = 14.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             if (showWeight) ValueReadout("Weight", w.text, "lb", !onReps, { onReps = false }, Modifier.weight(1f))
             ValueReadout(if (repsUnit == "s") "Seconds" else "Reps", r.text, repsUnit, onReps, { onReps = true }, Modifier.weight(1f))
@@ -149,18 +149,18 @@ fun SetEditor(
         Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val step = if (onReps) 1.0 else weightStep
-            RedButton("− ${fmtNum(step)}", { cur.step(-step) }, Modifier.weight(1f))
-            if (!onReps) RedButton("BW", { w.clear() }, Modifier.weight(1f))
-            RedButton("+ ${fmtNum(step)}", { cur.step(step) }, Modifier.weight(1f))
+            PillButton("− ${fmtNum(step)}", { cur.step(-step) }, Modifier.weight(1f), height = 44.dp)
+            if (!onReps) PillButton("BW", { w.clear() }, Modifier.weight(1f), height = 44.dp)
+            PillButton("+ ${fmtNum(step)}", { cur.step(step) }, Modifier.weight(1f), height = 44.dp)
         }
         Spacer(Modifier.height(10.dp))
         Keypad({ cur.key(it) }, decimals = !onReps)
         Spacer(Modifier.height(12.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (showWeight && !onReps) {
-                RedButton("Next: reps", { onReps = true }, Modifier.weight(1f), height = 56.dp)
+                PillButton("Next: reps", { onReps = true }, Modifier.weight(1f), height = 52.dp)
             }
-            RedButton("Done", { onDone(w.value, r.value?.toInt()) }, Modifier.weight(1f), strong = true, height = 56.dp)
+            PillButton("Done", { onDone(w.value, r.value?.toInt()) }, Modifier.weight(1f), style = Btn.Primary, height = 52.dp)
         }
     }
 }

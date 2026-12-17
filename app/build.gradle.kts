@@ -13,8 +13,11 @@ android {
         applicationId = "trainer.app"
         minSdk = 29
         targetSdk = 35
-        versionCode = 5
-        versionName = "0.5"
+        // CI sets GITHUB_RUN_NUMBER, so every build on GitHub is numbered higher than the last;
+        // the in-app updater compares these numbers.
+        val run = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()
+        versionCode = if (run != null) 1000 + run else 6
+        versionName = if (run != null) "1.$run" else "0.6-local"
     }
 
     // A fixed key kept in the project, so every future build installs over the previous one.

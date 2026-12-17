@@ -16,6 +16,13 @@ and Claude can edit that same sheet to change your program.
 |---|---|---|
 | ![](docs/today.png) | ![](docs/workout.png) | ![](docs/keypad.png) |
 
+| History | Settings |
+|---|---|
+| ![](docs/history.png) | ![](docs/settings.png) |
+
+- **Updates itself**: checks GitHub for a newer build and installs it from Settings or the Today banner.
+- **Sharing**: see [docs/SHARING.md](docs/SHARING.md) for how friends get their own private copy.
+
 ## Layout
 
 | Path | What |

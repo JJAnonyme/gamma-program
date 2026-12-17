@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,26 +25,11 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -54,25 +40,40 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 import trainer.app.AppState
-import trainer.app.RestTimer
 import trainer.app.Repository
+import trainer.app.RestTimer
 import trainer.core.ActiveSession
 import trainer.core.LoadType
 import trainer.core.Planner
 import trainer.core.SetLog
 import trainer.core.SetPlan
 import trainer.core.fmtNum
+import java.time.Duration
+import java.time.Instant
+import java.time.ZoneId
+import java.time.LocalDateTime
+import java.time.LocalTime
 
 private data class EditTarget(val itemIndex: Int, val set: Int, val field: String)
+
+/** Column widths of the set table, shared by the header and every row so they line up. */
+private object Cols {
+    val Set = 30.dp
+    val Weight = 84.dp
+    val Reps = 68.dp
+    val Check = 44.dp
+    val Gap = 8.dp
+}
 
 @Composable
 fun WorkoutScreen(repo: Repository, state: AppState, onLeave: () -> Unit) {
@@ -91,6 +92,7 @@ fun WorkoutScreen(repo: Repository, state: AppState, onLeave: () -> Unit) {
     val logs = data.logs
     val mine = logs.filter { it.sessionId == active.sessionId }
     val prefills = active.items.map { item -> Planner.prefill(data.exercise(item.exercise), item, logs, active.sessionId) }
+    val previous = active.items.map { item -> Planner.lastSets(item.exercise, logs, active.sessionId) }
 
     fun loggedOf(name: String) = mine.filter { it.exercise.equals(name, ignoreCase = true) }.associateBy { it.set }
 
@@ -121,48 +123,50 @@ fun WorkoutScreen(repo: Repository, state: AppState, onLeave: () -> Unit) {
     }
 
     val rest by RestTimer.state.collectAsStateWithLifecycle()
+    val doneSets = mine.size
+    val totalSets = active.items.sumOf { it.sets }
 
     Box(Modifier.fillMaxSize().background(Ink.Black)) {
         Column(Modifier.fillMaxSize()) {
-            // Header
-            Row(
-                Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Pressable(onLeave, Modifier.size(44.dp)) { Text("‹", fontSize = 24.sp, color = Ink.Text) }
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("Workout ${active.workout}", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = Ink.Text)
-                    val sub = listOfNotNull(active.gym.ifBlank { null }, "started ${active.startTime}").joinToString(" · ")
-                    Text(sub, style = MaterialTheme.typography.bodySmall, color = Ink.TextDim)
+            // Navigation bar: back, centred title with elapsed time, Finish.
+            Box(Modifier.fillMaxWidth().statusBarsPadding().height(56.dp).padding(horizontal = 12.dp)) {
+                PillButton("‹ Today", onLeave, Modifier.align(Alignment.CenterStart), style = Btn.Quiet)
+                Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("Workout ${active.workout}", style = T.Headline, color = Ink.Text)
+                    ElapsedLine(active, doneSets, totalSets)
                 }
-                RedButton("Finish", { finishing = true }, height = 44.dp)
+                PillButton("Finish", { finishing = true }, Modifier.align(Alignment.CenterEnd), style = Btn.Primary, height = 36.dp)
             }
-            Box(Modifier.fillMaxWidth().height(1.dp).background(Ink.RedFaint))
+            Box(Modifier.fillMaxWidth().height(1.dp).background(Ink.Hairline))
+
             LazyColumn(
                 Modifier.weight(1f),
-                contentPadding = PaddingValues(12.dp, 12.dp, 12.dp, if (rest != null) 140.dp else 24.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                contentPadding = PaddingValues(start = Margin, end = Margin, top = 8.dp, bottom = if (rest != null) 150.dp else 40.dp),
             ) {
                 val warmups = Planner.warmups(data.program, active.date)
-                if (warmups.isNotEmpty()) item { WarmupCard(warmups.map { w -> "${w.exercise} · ${w.repMax ?: w.repMin ?: ""}" + if (w.notes.isNotBlank()) " — ${w.notes}" else "" }) }
+                if (warmups.isNotEmpty()) item {
+                    WarmupBlock(warmups.map { w -> w.exercise to listOfNotNull((w.repMax ?: w.repMin)?.let { "$it reps" }, w.notes.ifBlank { null }).joinToString(" · ") })
+                }
 
                 itemsIndexed(active.items, key = { i, it -> "$i-${it.exercise}" }) { i, item ->
                     val ex = data.exercise(item.exercise)
+                    val loadType = ex?.loadType ?: LoadType.WEIGHT
                     val logged = loggedOf(item.exercise)
                     val pre = prefills[i]
-                    ExerciseCard(
+                    val unit = if (loadType == LoadType.TIME) " s" else ""
+                    val range = if (item.repMin != null && item.repMax != null && item.repMin != item.repMax) "${item.repMin}–${item.repMax}$unit" else "${item.repMax ?: item.repMin ?: "?"}$unit"
+                    ExerciseBlock(
                         title = item.exercise,
-                        target = buildString {
-                            append("${item.sets} × ")
-                            val unit = if (ex?.loadType == LoadType.TIME) " s" else ""
-                            append(if (item.repMin != null && item.repMax != null && item.repMin != item.repMax) "${item.repMin}–${item.repMax}$unit" else "${item.repMax ?: item.repMin ?: "?"}$unit")
-                            append(" · rest ${mmss(Planner.restSeconds(item, ex).toLong())}")
+                        meta = "${item.sets} × $range  ·  Rest ${mmss(Planner.restSeconds(item, ex).toLong())}",
+                        tag = when {
+                            !pre.progressed -> null
+                            loadType == LoadType.WEIGHT -> "↑ +${fmtNum(ex?.incrementLb ?: Planner.DEFAULT_INCREMENT_LB)} lb"
+                            else -> "↑ harder"
                         },
                         cue = listOf(item.notes, ex?.cues.orEmpty()).filter { it.isNotBlank() }.distinct().joinToString(" "),
-                        lastTime = pre.lastTime,
-                        progressed = pre.progressed,
-                        bodyweight = ex?.loadType != LoadType.WEIGHT && ex != null,
+                        canRemove = logged.isEmpty(),
+                        weightHeader = if (loadType == LoadType.WEIGHT) "LB" else "",
+                        repsHeader = if (loadType == LoadType.TIME) "SEC" else "REPS",
                         onMenu = { action ->
                             when (action) {
                                 "add_set" -> repo.updateActive { it.replaceItem(i, item.copy(sets = item.sets + 1)) }
@@ -173,16 +177,18 @@ fun WorkoutScreen(repo: Repository, state: AppState, onLeave: () -> Unit) {
                                 "remove" -> if (logged.isEmpty()) repo.updateActive { it.removeItem(i) }
                             }
                         },
-                        canRemove = logged.isEmpty(),
+                        onAddSet = { repo.updateActive { it.replaceItem(i, item.copy(sets = item.sets + 1)) } },
                     ) {
                         for (set in 1..maxOf(item.sets, logged.keys.maxOrNull() ?: 0)) {
                             val done = logged[set]
                             val p = done?.let { SetPlan(it.weightLb, it.reps) } ?: planFor(i, set)
+                            val prev = previous[i].firstOrNull { it.set == set }
                             SetRow(
                                 set = set,
+                                previous = prev?.let { s -> (s.weightLb?.let { fmtNum(it) + " × " } ?: "") + (s.reps ?: "—") + unit } ?: "—",
                                 weight = p.weightLb,
                                 reps = p.reps,
-                                loadType = ex?.loadType ?: LoadType.WEIGHT,
+                                loadType = loadType,
                                 done = done != null,
                                 isNext = done == null && (1 until set).all { logged[it] != null },
                                 onWeight = { if (done != null) logEdit = done else editing = EditTarget(i, set, "weight") },
@@ -193,7 +199,8 @@ fun WorkoutScreen(repo: Repository, state: AppState, onLeave: () -> Unit) {
                     }
                 }
                 item {
-                    RedButton("+  Add exercise", { picking = -1 }, Modifier.fillMaxWidth(), height = 52.dp)
+                    Spacer(Modifier.height(28.dp))
+                    PillButton("Add exercise", { picking = -1 }, Modifier.fillMaxWidth())
                 }
             }
         }
@@ -208,7 +215,7 @@ fun WorkoutScreen(repo: Repository, state: AppState, onLeave: () -> Unit) {
             val ex = data.exercise(item.exercise)
             val p = planFor(e.itemIndex, e.set)
             SetEditor(
-                title = "${item.exercise} · set ${e.set}",
+                title = "${item.exercise} · Set ${e.set}",
                 weight = p.weightLb,
                 reps = p.reps,
                 startOnReps = e.field == "reps",
@@ -229,8 +236,6 @@ fun WorkoutScreen(repo: Repository, state: AppState, onLeave: () -> Unit) {
         }
     }
 
-    // ---------------------------------------------------------------- dialogs
-
     logEdit?.let { log ->
         LoggedSetDialog(
             log = log,
@@ -245,7 +250,7 @@ fun WorkoutScreen(repo: Repository, state: AppState, onLeave: () -> Unit) {
     picking?.let { target ->
         ExercisePicker(
             data = data,
-            title = if (target < 0) "Add exercise" else "Swap ${active.items[target].exercise} for…",
+            title = if (target < 0) "Add exercise" else "Swap ${active.items[target].exercise}",
             onDismiss = { picking = null },
             onPick = { name ->
                 val ex = data.exercise(name)
@@ -279,83 +284,123 @@ fun WorkoutScreen(repo: Repository, state: AppState, onLeave: () -> Unit) {
     }
 }
 
+/** "24 min · 7/18 sets", ticking once a minute. */
 @Composable
-private fun WarmupCard(lines: List<String>) {
+private fun ElapsedLine(active: ActiveSession, done: Int, total: Int) {
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(30_000)
+            now = System.currentTimeMillis()
+        }
+    }
+    val start = runCatching { LocalDateTime.of(active.date, LocalTime.parse(active.startTime)) }.getOrNull()
+    val nowDt = LocalDateTime.ofInstant(Instant.ofEpochMilli(now), ZoneId.systemDefault())
+    val mins = start?.let { Duration.between(it, nowDt).toMinutes().coerceAtLeast(0) }
+    Text(listOfNotNull(mins?.let { "$it min" }, "$done/$total sets").joinToString("  ·  "), style = T.Caption, color = Ink.TextDim)
+}
+
+@Composable
+private fun WarmupBlock(lines: List<Pair<String, String>>) {
     var open by remember { mutableStateOf(false) }
     val checked = remember { mutableStateMapOf<Int, Boolean>() }
-    Panel(onClick = { open = !open }) {
-        Column(Modifier.padding(14.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("Warm-up", style = MaterialTheme.typography.titleMedium, color = Ink.Text, modifier = Modifier.weight(1f))
-                Text("${checked.values.count { it }}/${lines.size}  ${if (open) "▴" else "▾"}", color = Ink.TextMid)
-            }
-            if (open) lines.forEachIndexed { i, l ->
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 10.dp)) {
-                    val on = checked[i] == true
-                    Pressable({ checked[i] = !on }, Modifier.size(30.dp), shape = RoundedCornerShape(8.dp), border = if (on) Ink.RedBright else Ink.Red) {
-                        if (on) Text("✓", color = Ink.Text, fontSize = 16.sp)
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Text(l, style = MaterialTheme.typography.bodyMedium, color = if (on) Ink.TextDim else Ink.TextMid)
+    Column(Modifier.fillMaxWidth().padding(top = 12.dp)) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { open = !open },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("Warm-up", style = T.Headline, color = Ink.Text, modifier = Modifier.weight(1f))
+            Text("${checked.values.count { it }} of ${lines.size}", style = T.Subhead, color = Ink.TextDim)
+            Text(if (open) "  ˄" else "  ˅", style = T.Subhead, color = Ink.TextDim)
+        }
+        if (open) lines.forEachIndexed { i, (name, detail) ->
+            val on = checked[i] == true
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(name, style = T.Body, color = if (on) Ink.TextDim else Ink.Text)
+                    if (detail.isNotBlank()) Text(detail, style = T.Footnote, color = Ink.TextDim)
                 }
+                CheckCircle(done = on, active = !on, onClick = { checked[i] = !on })
             }
         }
+        Box(Modifier.fillMaxWidth().padding(top = 8.dp).height(1.dp).background(Ink.Hairline))
     }
 }
 
 @Composable
-private fun ExerciseCard(
+private fun ExerciseBlock(
     title: String,
-    target: String,
+    meta: String,
+    tag: String?,
     cue: String,
-    lastTime: String,
-    progressed: Boolean,
-    bodyweight: Boolean,
     canRemove: Boolean,
+    weightHeader: String,
+    repsHeader: String,
     onMenu: (String) -> Unit,
+    onAddSet: () -> Unit,
     sets: @Composable () -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
-    Panel {
-        Column(Modifier.padding(start = 14.dp, end = 10.dp, top = 12.dp, bottom = 10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = Ink.Text)
-                    Text(target, style = MaterialTheme.typography.bodySmall, color = Ink.TextMid)
-                }
-                Box {
-                    Pressable({ menu = true }, Modifier.size(40.dp), border = Ink.RedFaint) { Text("⋯", color = Ink.TextMid, fontSize = 18.sp) }
-                    DropdownMenu(
-                        expanded = menu,
-                        onDismissRequest = { menu = false },
-                        modifier = Modifier.background(Ink.Black).border(1.dp, Ink.Red, Rounded),
-                        shape = Rounded,
-                        containerColor = Ink.Black,
-                    ) {
-                        val entries = listOf("swap" to "Swap exercise", "add_set" to "Add a set", "remove_set" to "Remove last set", "up" to "Move up", "down" to "Move down") +
-                            (if (canRemove) listOf("remove" to "Remove exercise") else emptyList())
-                        entries.forEach { (k, label) ->
-                            DropdownMenuItem(text = { Text(label, color = Ink.Text) }, onClick = { menu = false; onMenu(k) })
-                        }
+    Column(Modifier.fillMaxWidth().padding(top = 24.dp)) {
+        Row(verticalAlignment = Alignment.Top) {
+            Column(Modifier.weight(1f).padding(top = 2.dp)) {
+                Text(title, style = T.Title3, color = Ink.Text)
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
+                    Text(meta, style = T.Subhead, color = Ink.TextMid)
+                    if (tag != null) {
+                        Spacer(Modifier.width(8.dp))
+                        Tag(tag)
                     }
                 }
             }
-            if (lastTime.isNotBlank() || progressed) {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp, end = 4.dp)) {
-                    Text(if (lastTime.isNotBlank()) "Last  $lastTime" else "", style = MaterialTheme.typography.bodySmall, color = Ink.TextDim, modifier = Modifier.weight(1f))
-                    if (progressed) Tag(if (bodyweight) "↑ harder" else "↑ weight up")
+            Box {
+                Pressable({ menu = true }, Modifier.size(36.dp), shape = CircleShape, border = Ink.Hairline) {
+                    Text("···", style = T.Headline, color = Ink.TextMid)
+                }
+                DropdownMenu(
+                    expanded = menu,
+                    onDismissRequest = { menu = false },
+                    modifier = Modifier.background(Ink.Black),
+                    shape = Rounded,
+                    containerColor = Ink.Black,
+                    border = androidx.compose.foundation.BorderStroke(1.dp, Ink.Red),
+                ) {
+                    val entries = listOf("swap" to "Swap exercise", "add_set" to "Add set", "remove_set" to "Remove last set", "up" to "Move up", "down" to "Move down") +
+                        (if (canRemove) listOf("remove" to "Remove exercise") else emptyList())
+                    entries.forEach { (k, label) ->
+                        DropdownMenuItem(text = { Text(label, style = T.Body, color = Ink.Text) }, onClick = { menu = false; onMenu(k) })
+                    }
                 }
             }
-            if (cue.isNotBlank()) Text(cue, style = MaterialTheme.typography.bodySmall, color = Ink.TextDim, modifier = Modifier.padding(top = 4.dp, end = 4.dp))
-            Spacer(Modifier.height(6.dp))
-            sets()
         }
+        if (cue.isNotBlank()) {
+            Text(cue, style = T.Footnote, color = Ink.TextDim, modifier = Modifier.padding(top = 6.dp))
+        }
+        // Table header, same columns as the rows.
+        Row(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            HeaderCell("SET", Modifier.width(Cols.Set), TextAlign.Start)
+            HeaderCell("PREVIOUS", Modifier.weight(1f), TextAlign.Start)
+            HeaderCell(weightHeader, Modifier.width(Cols.Weight), TextAlign.Center)
+            Spacer(Modifier.width(Cols.Gap))
+            HeaderCell(repsHeader, Modifier.width(Cols.Reps), TextAlign.Center)
+            Spacer(Modifier.width(Cols.Gap))
+            Spacer(Modifier.width(Cols.Check))
+        }
+        sets()
+        PillButton("+ Add set", onAddSet, Modifier.padding(top = 2.dp), style = Btn.Quiet)
+        Box(Modifier.fillMaxWidth().padding(top = 4.dp).height(1.dp).background(Ink.Hairline))
     }
+}
+
+@Composable
+private fun HeaderCell(text: String, modifier: Modifier, align: TextAlign) {
+    Text(text, style = T.Caption.copy(letterSpacing = 0.8.sp), color = Ink.TextDim, textAlign = align, modifier = modifier)
 }
 
 @Composable
 private fun SetRow(
     set: Int,
+    previous: String,
     weight: Double?,
     reps: Int?,
     loadType: LoadType,
@@ -365,50 +410,67 @@ private fun SetRow(
     onReps: () -> Unit,
     onCheck: () -> Unit,
 ) {
-    val textColor = when {
+    val valueColor = when {
         done -> Ink.TextMid
         isNext -> Ink.Text
         else -> Ink.TextMid
     }
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(vertical = 3.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text("$set", modifier = Modifier.width(24.dp), style = MaterialTheme.typography.titleMedium, color = Ink.TextDim)
+    val cellBorder = when {
+        done -> Color.Transparent
+        isNext -> Ink.Red
+        else -> Ink.RedFaint
+    }
+    Row(Modifier.fillMaxWidth().height(52.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("$set", style = T.Headline, color = if (isNext) Ink.Text else Ink.TextDim, modifier = Modifier.width(Cols.Set))
+        Text(previous, style = T.Subhead, color = Ink.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         val wText = when {
-            weight != null -> "${fmtNum(weight)} lb"
-            loadType == LoadType.WEIGHT -> "— lb"
+            weight != null -> fmtNum(weight)
+            loadType == LoadType.WEIGHT -> "—"
+            loadType == LoadType.TIME -> ""
             else -> "BW"
         }
-        val boxBorder = if (done) Ink.RedFaint else Ink.Red
-        Pressable(onWeight, Modifier.weight(1f).height(48.dp), border = boxBorder) { Text(wText, style = MaterialTheme.typography.titleMedium, color = textColor) }
-        Spacer(Modifier.width(8.dp))
-        val rText = (reps?.toString() ?: "—") + if (loadType == LoadType.TIME) " s" else " reps"
-        Pressable(onReps, Modifier.weight(1f).height(48.dp), border = boxBorder) { Text(rText, style = MaterialTheme.typography.titleMedium, color = textColor) }
-        Spacer(Modifier.width(12.dp))
-        // Done: bright thick ring. Next: normal ring. Later: faint ring.
-        Pressable(
-            onCheck,
-            Modifier.size(54.dp),
-            shape = CircleShape,
-            border = when {
-                done -> Ink.RedBright
-                isNext -> Ink.Red
-                else -> Ink.RedFaint
-            },
-            borderWidth = if (done) 2.5.dp else 1.dp,
-        ) {
-            Icon(
-                Icons.Default.Check,
-                if (done) "Done" else "Mark done",
-                tint = when {
-                    done -> Ink.Text
-                    isNext -> Ink.TextMid
-                    else -> Ink.TextDim
-                },
-                modifier = Modifier.size(28.dp),
-            )
+        if (loadType == LoadType.TIME) {
+            Spacer(Modifier.width(Cols.Weight))
+        } else {
+            Pressable(onWeight, Modifier.width(Cols.Weight).height(38.dp), shape = RoundedCornerShape(10.dp), border = cellBorder) {
+                Text(wText, style = T.Headline.copy(fontWeight = if (isNext) FontWeight.SemiBold else FontWeight.Medium), color = valueColor)
+            }
         }
+        Spacer(Modifier.width(Cols.Gap))
+        Pressable(onReps, Modifier.width(Cols.Reps).height(38.dp), shape = RoundedCornerShape(10.dp), border = cellBorder) {
+            Text(reps?.toString() ?: "—", style = T.Headline.copy(fontWeight = if (isNext) FontWeight.SemiBold else FontWeight.Medium), color = valueColor)
+        }
+        Spacer(Modifier.width(Cols.Gap))
+        Box(Modifier.width(Cols.Check), contentAlignment = Alignment.CenterEnd) {
+            CheckCircle(done = done, active = isNext, onClick = onCheck)
+        }
+    }
+}
+
+/** Done: bright thick ring and bright tick. Next: normal ring. Later: faint ring. */
+@Composable
+private fun CheckCircle(done: Boolean, active: Boolean, onClick: () -> Unit) {
+    Pressable(
+        onClick,
+        Modifier.size(38.dp),
+        shape = CircleShape,
+        border = when {
+            done -> Ink.RedBright
+            active -> Ink.Red
+            else -> Ink.RedFaint
+        },
+        borderWidth = if (done) 2.dp else 1.dp,
+    ) {
+        Icon(
+            Icons.Default.Check,
+            if (done) "Done" else "Mark done",
+            tint = when {
+                done -> Ink.Text
+                active -> Ink.TextMid
+                else -> Ink.TextDim
+            },
+            modifier = Modifier.size(20.dp),
+        )
     }
 }
 
@@ -424,23 +486,27 @@ private fun RestBar(endsAt: Long, totalSec: Int, label: String, modifier: Modifi
     }
     val left = ((endsAt - now + 999) / 1000).coerceAtLeast(0)
     val frac = (left.toFloat() / totalSec).coerceIn(0f, 1f)
+    val shape = RoundedCornerShape(22.dp)
+    // Floating card above the content, like an iOS mini player.
     Column(
-        modifier.fillMaxWidth().background(Ink.Black).navigationBarsPadding(),
+        modifier.navigationBarsPadding().padding(horizontal = 12.dp, vertical = 10.dp).fillMaxWidth()
+            .background(Ink.Black, shape).border(1.dp, Ink.Red, shape),
     ) {
-        // Thin red line that drains as the rest runs out.
-        Box(Modifier.fillMaxWidth().height(1.dp).background(Ink.RedFaint)) {
-            Box(Modifier.fillMaxWidth(frac).height(1.dp).background(Ink.RedBright))
-        }
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 18.dp, end = 12.dp, top = 12.dp, bottom = 10.dp)) {
             Column(Modifier.weight(1f)) {
-                Text(mmss(left), fontSize = 40.sp, fontWeight = FontWeight.Light, color = Ink.Text)
-                Text("next  $label", style = MaterialTheme.typography.bodySmall, color = Ink.TextDim)
+                Text("REST", style = T.Caption.copy(letterSpacing = 0.8.sp), color = Ink.TextDim)
+                Text(mmss(left), style = T.Timer, color = Ink.Text)
+                Text("Next: $label", style = T.Footnote, color = Ink.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            RedButton("−15", { RestTimer.addSeconds(context, -15) }, height = 44.dp)
+            PillButton("−15", { RestTimer.addSeconds(context, -15) }, height = 40.dp)
             Spacer(Modifier.width(6.dp))
-            RedButton("+15", { RestTimer.addSeconds(context, 15) }, height = 44.dp)
+            PillButton("+15", { RestTimer.addSeconds(context, 15) }, height = 40.dp)
             Spacer(Modifier.width(6.dp))
-            RedButton("Skip", { RestTimer.skip(context) }, strong = true, height = 44.dp)
+            PillButton("Skip", { RestTimer.skip(context) }, style = Btn.Primary, height = 40.dp)
+        }
+        // Thin line that drains as the rest runs out.
+        Box(Modifier.padding(horizontal = 18.dp).padding(bottom = 12.dp).fillMaxWidth().height(2.dp).background(Ink.Hairline, Pill)) {
+            Box(Modifier.fillMaxWidth(frac).height(2.dp).background(Ink.RedBright, Pill))
         }
     }
 }
@@ -458,18 +524,20 @@ private fun LoggedSetDialog(
     var reps by remember { mutableStateOf(log.reps) }
     var field by remember { mutableStateOf<String?>(null) }
     BlackDialog(
-        title = "${log.exercise} · set ${log.set}",
+        title = "${log.exercise} · Set ${log.set}",
         onDismiss = onDismiss,
         buttons = {
-            RedButton("Undo set", onDelete)
-            RedButton("Save", { onSave(weight, reps) }, strong = true)
+            PillButton("Undo set", onDelete, Modifier.weight(1f), height = 46.dp)
+            PillButton("Save", { onSave(weight, reps) }, Modifier.weight(1f), style = Btn.Primary, height = 46.dp)
         },
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Already logged. Change it or undo it.")
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                RedButton(weight?.let { "${fmtNum(it)} lb" } ?: "BW", { field = "w" }, Modifier.weight(1f))
-                RedButton("${reps ?: "—"} ${if (loadType == LoadType.TIME) "s" else "reps"}", { field = "r" }, Modifier.weight(1f))
+            Text("Already logged. Change it or undo it.", style = T.Subhead, color = Ink.TextMid, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (loadType != LoadType.TIME) {
+                    ValueReadout("Weight", weight?.let { fmtNum(it) } ?: "BW", if (weight != null) "lb" else "", false, { field = "w" }, Modifier.weight(1f))
+                }
+                ValueReadout(if (loadType == LoadType.TIME) "Seconds" else "Reps", reps?.toString() ?: "", if (loadType == LoadType.TIME) "s" else "", false, { field = "r" }, Modifier.weight(1f))
             }
         }
     }
@@ -486,24 +554,24 @@ fun ExercisePicker(data: trainer.core.TrainingData, title: String, onDismiss: ()
     val list = data.exercises
         .filter { query.isBlank() || it.name.contains(query, true) || it.muscleGroup.contains(query, true) || it.fullName.contains(query, true) }
         .sortedWith(compareBy({ rank[it.status] ?: 1 }, { it.muscleGroup }, { it.name }))
-    BlackDialog(title = title, onDismiss = onDismiss, buttons = { RedButton("Close", onDismiss) }) {
+    BlackDialog(title = title, onDismiss = onDismiss, buttons = { PillButton("Close", onDismiss, Modifier.weight(1f), height = 46.dp) }) {
         Column {
             Field(query, { query = it }, Modifier.fillMaxWidth(), placeholder = "Search name or muscle")
             LazyColumn(Modifier.heightIn(max = 420.dp).padding(top = 8.dp)) {
                 if (query.isNotBlank() && list.none { it.name.equals(query.trim(), true) }) {
                     item {
-                        Text("+ New: \"${query.trim()}\"", Modifier.fillMaxWidth().clickable { onPick(query.trim()) }.padding(vertical = 12.dp), color = Ink.Text)
+                        Text("New exercise: “${query.trim()}”", style = T.Body, color = Ink.Text, modifier = Modifier.fillMaxWidth().clickable { onPick(query.trim()) }.padding(vertical = 14.dp))
                     }
                 }
-                itemsIndexed(list) { _, ex ->
-                    Column(Modifier.fillMaxWidth().clickable { onPick(ex.name) }.padding(vertical = 10.dp)) {
-                        Text(ex.name, style = MaterialTheme.typography.bodyLarge, color = if (ex.status == "dropped") Ink.TextDim else Ink.Text)
+                itemsIndexed(list) { i, ex ->
+                    if (i > 0 || query.isNotBlank()) Box(Modifier.fillMaxWidth().height(1.dp).background(Ink.Hairline))
+                    Column(Modifier.fillMaxWidth().clickable { onPick(ex.name) }.padding(vertical = 11.dp)) {
+                        Text(ex.name, style = T.Body, color = if (ex.status == "dropped") Ink.TextDim else Ink.Text)
                         Text(
                             listOf(ex.muscleGroup, ex.status.takeIf { it != "active" }.orEmpty()).filter { it.isNotBlank() }.joinToString(" · "),
-                            style = MaterialTheme.typography.bodySmall, color = Ink.TextDim,
+                            style = T.Footnote, color = Ink.TextDim,
                         )
                     }
-                    Box(Modifier.fillMaxWidth().height(1.dp).background(Ink.RedFaint))
                 }
             }
         }
@@ -521,24 +589,22 @@ private fun FinishDialog(
     var climbing by remember { mutableStateOf("none") }
     var notes by remember { mutableStateOf("") }
     BlackDialog(
-        title = if (nothingLogged) "Nothing logged yet" else "Finish workout",
+        title = if (nothingLogged) "Nothing logged yet" else "Finish workout?",
         onDismiss = onDismiss,
         buttons = {
-            RedButton("Keep going", onDismiss)
-            if (nothingLogged) RedButton("Discard", onDiscard, strong = true)
-            else RedButton("Save", { onFinish(climbing, notes.trim()) }, strong = true)
+            PillButton("Keep going", onDismiss, Modifier.weight(1f), height = 46.dp)
+            if (nothingLogged) PillButton("Discard", onDiscard, Modifier.weight(1f), style = Btn.Primary, height = 46.dp)
+            else PillButton("Save", { onFinish(climbing, notes.trim()) }, Modifier.weight(1f), style = Btn.Primary, height = 46.dp)
         },
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (!nothingLogged && status == "partial") Text("Some sets weren't done. It'll be saved as a partial session, which is fine.")
-            if (!nothingLogged) {
-                Text("Climbing today?", color = Ink.Text)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("none" to "No", "before" to "Before", "after" to "After").forEach { (k, l) ->
-                        Choice(l, climbing == k, { climbing = k })
-                    }
-                }
-                Field(notes, { notes = it }, Modifier.fillMaxWidth(), label = "Notes (energy, pain, anything)", singleLine = false, minLines = 2)
+            if (nothingLogged) {
+                Text("Discard this empty session?", style = T.Subhead, color = Ink.TextMid, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+            } else {
+                if (status == "partial") Text("Some sets weren't done. It'll be saved as a partial session.", style = T.Subhead, color = Ink.TextMid, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+                Text("Climbing today", style = T.Footnote, color = Ink.TextDim)
+                Segmented(listOf("none" to "No", "before" to "Before", "after" to "After"), climbing, { climbing = it })
+                Field(notes, { notes = it }, Modifier.fillMaxWidth(), label = "Notes: energy, pain, anything", singleLine = false, minLines = 2)
             }
         }
     }

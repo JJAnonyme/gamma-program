@@ -4,7 +4,6 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -16,10 +15,13 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
@@ -27,21 +29,26 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.NonRestartableComposable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.VisualTransformation
@@ -49,23 +56,56 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import trainer.app.R
 import trainer.core.fmtNum
 
 /**
  * The whole palette: pure black, one dark red for contours, and greys for text.
- * Hierarchy comes from brightness and border weight, never from extra colours.
+ * Hierarchy comes from type weight, brightness and border weight, never from extra colours.
  */
 object Ink {
     val Black = Color(0xFF000000)
     val Red = Color(0xFF8E1F24)          // standard contour
-    val RedBright = Color(0xFFC8323A)    // pressed / selected / done
-    val RedFaint = Color(0xFF8E1F24).copy(alpha = 0.35f) // panels, inactive things
-    val Text = Color(0xFFE8E8E8)
-    val TextMid = Color(0xFFA6A6A6)
-    val TextDim = Color(0xFF6A6A6A)
+    val RedBright = Color(0xFFC8323A)    // pressed / selected / primary
+    val RedFaint = Color(0xFF8E1F24).copy(alpha = 0.40f) // inactive contours
+    val Hairline = Color(0xFF8E1F24).copy(alpha = 0.28f) // separators inside groups
+    val Text = Color(0xFFF2F2F2)
+    val TextMid = Color(0xFFA8A8A8)
+    val TextDim = Color(0xFF6E6E6E)
 }
 
+/** Screen edge margin, used everywhere so things line up. */
+val Margin = 20.dp
 val Rounded = RoundedCornerShape(14.dp)
+val Pill = RoundedCornerShape(percent = 50)
+
+// ------------------------------------------------------------------ type
+
+/** Hanken Grotesk (Hanken Design Co., SIL Open Font License), one variable file for every weight. */
+@OptIn(ExperimentalTextApi::class)
+val Hanken = FontFamily(
+    listOf(300, 400, 500, 600, 700).map { w ->
+        Font(R.font.hanken_grotesk, FontWeight(w), variationSettings = FontVariation.Settings(FontVariation.weight(w)))
+    },
+)
+
+/** Text styles on Apple's scale (sizes in sp match iOS points). Numbers use tabular figures so they line up. */
+object T {
+    private fun s(size: Int, weight: FontWeight, line: Int, track: Double = 0.0) =
+        TextStyle(fontFamily = Hanken, fontSize = size.sp, fontWeight = weight, lineHeight = line.sp, letterSpacing = track.sp, fontFeatureSettings = "tnum")
+
+    val LargeTitle = s(34, FontWeight.Bold, 41, -0.6)
+    val Title = s(28, FontWeight.Bold, 34, -0.4)
+    val Title2 = s(22, FontWeight.SemiBold, 28, -0.2)
+    val Title3 = s(20, FontWeight.SemiBold, 25, -0.2)
+    val Headline = s(17, FontWeight.SemiBold, 22)
+    val Body = s(17, FontWeight.Normal, 22)
+    val Callout = s(16, FontWeight.Normal, 21)
+    val Subhead = s(15, FontWeight.Normal, 20)
+    val Footnote = s(13, FontWeight.Normal, 18)
+    val Caption = s(12, FontWeight.Medium, 16, 0.2)
+    val Timer = s(34, FontWeight.Light, 40, -0.5)
+}
 
 @Composable
 fun TrainingTheme(content: @Composable () -> Unit) {
@@ -87,12 +127,24 @@ fun TrainingTheme(content: @Composable () -> Unit) {
         error = Ink.RedBright, onError = Ink.Black,
         scrim = Ink.Black,
     )
-    MaterialTheme(colorScheme = scheme, content = content)
+    // Every Material text style uses Hanken, so nothing falls back to the system font.
+    val base = Typography()
+    val typography = Typography(
+        displayLarge = base.displayLarge.copy(fontFamily = Hanken), displayMedium = base.displayMedium.copy(fontFamily = Hanken),
+        displaySmall = base.displaySmall.copy(fontFamily = Hanken), headlineLarge = base.headlineLarge.copy(fontFamily = Hanken),
+        headlineMedium = base.headlineMedium.copy(fontFamily = Hanken), headlineSmall = base.headlineSmall.copy(fontFamily = Hanken),
+        titleLarge = T.Title3, titleMedium = T.Headline, titleSmall = T.Subhead.copy(fontWeight = FontWeight.SemiBold),
+        bodyLarge = T.Body, bodyMedium = T.Subhead, bodySmall = T.Footnote,
+        labelLarge = T.Subhead.copy(fontWeight = FontWeight.Medium), labelMedium = T.Caption, labelSmall = T.Caption.copy(fontSize = 11.sp),
+    )
+    MaterialTheme(colorScheme = scheme, typography = typography, content = content)
 }
 
+// ------------------------------------------------------------------ pressables
+
 /**
- * The one interactive building block. Black inside, thin red contour. Pressing it sinks it a little:
- * it shrinks, and the border brightens and thickens, so the depth is carried by the outline alone.
+ * Black inside, thin red contour. Pressing sinks it a little: it shrinks, and the border brightens
+ * and thickens, so the depth is carried by the outline alone.
  */
 @Composable
 fun Pressable(
@@ -108,7 +160,7 @@ fun Pressable(
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     val haptic = LocalHapticFeedback.current
-    val scale by animateFloatAsState(if (pressed) 0.95f else 1f, tween(90), label = "press")
+    val scale by animateFloatAsState(if (pressed) 0.96f else 1f, tween(90), label = "press")
     val width by animateDpAsState(if (pressed) borderWidth + 1.dp else borderWidth, tween(90), label = "width")
     val color by animateColorAsState(if (pressed) Ink.RedBright else border, tween(90), label = "border")
     Box(
@@ -116,7 +168,7 @@ fun Pressable(
             .scale(scale)
             .clip(shape)
             .background(Ink.Black)
-            .border(width, if (enabled) color else Ink.RedFaint, shape)
+            .border(width, if (enabled) color else Ink.Hairline, shape)
             .clickable(interactionSource = source, indication = null, enabled = enabled) {
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 onClick()
@@ -126,66 +178,190 @@ fun Pressable(
     )
 }
 
-/** Text button. [strong] = the main action on a screen (brighter contour, bigger text). */
+enum class Btn { Primary, Secondary, Quiet }
+
+/**
+ * Pill button. Primary = the one main action on a screen (bright contour, semibold);
+ * Secondary = normal contour; Quiet = text only, like an iOS bar button.
+ */
 @Composable
-fun RedButton(
+fun PillButton(
     text: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    strong: Boolean = false,
-    height: Dp = 48.dp,
+    style: Btn = Btn.Secondary,
+    height: Dp = 50.dp,
     enabled: Boolean = true,
 ) {
+    if (style == Btn.Quiet) {
+        val source = remember { MutableInteractionSource() }
+        val pressed by source.collectIsPressedAsState()
+        Box(
+            modifier.heightIn(min = 44.dp).alpha(if (pressed) 0.45f else 1f)
+                .clickable(interactionSource = source, indication = null, enabled = enabled, onClick = onClick)
+                .padding(horizontal = 4.dp),
+            contentAlignment = Alignment.Center,
+        ) { Text(text, style = T.Body, color = if (enabled) Ink.TextMid else Ink.TextDim) }
+        return
+    }
+    val primary = style == Btn.Primary
     Pressable(
-        onClick, modifier.heightIn(min = height),
-        border = if (strong) Ink.RedBright else Ink.Red,
-        borderWidth = if (strong) 1.5.dp else 1.dp,
+        onClick, modifier.height(height), shape = Pill,
+        border = if (primary) Ink.RedBright else Ink.Red,
+        borderWidth = if (primary) 1.5.dp else 1.dp,
         enabled = enabled,
     ) {
         Text(
             text,
+            style = if (primary) T.Headline else T.Callout.copy(fontWeight = FontWeight.Medium),
             color = if (enabled) Ink.Text else Ink.TextDim,
-            fontSize = if (strong) 18.sp else 15.sp,
-            fontWeight = if (strong) FontWeight.SemiBold else FontWeight.Medium,
-            letterSpacing = 0.3.sp,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = 20.dp),
         )
     }
 }
 
-/** Option that can be on or off (gym, climbing before/after, sport...). */
+/** iOS-style segmented control: one choice out of a few. */
 @Composable
-fun Choice(text: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Pressable(
-        onClick, modifier.heightIn(min = 40.dp),
-        border = if (selected) Ink.RedBright else Ink.RedFaint,
-        borderWidth = if (selected) 1.5.dp else 1.dp,
+fun Segmented(options: List<Pair<String, String>>, selected: String, onSelect: (String) -> Unit, modifier: Modifier = Modifier) {
+    Row(
+        modifier.fillMaxWidth().height(40.dp).clip(Rounded).border(1.dp, Ink.RedFaint, Rounded).padding(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
     ) {
-        Text(
-            text,
-            color = if (selected) Ink.Text else Ink.TextMid,
-            fontSize = 14.sp,
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-        )
+        options.forEach { (key, label) ->
+            val on = key == selected
+            Pressable(
+                { onSelect(key) },
+                Modifier.weight(1f).fillMaxWidth().height(34.dp),
+                shape = RoundedCornerShape(11.dp),
+                border = if (on) Ink.RedBright else Color.Transparent,
+                borderWidth = if (on) 1.dp else 0.dp,
+            ) {
+                Text(label, style = T.Subhead.copy(fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal), color = if (on) Ink.Text else Ink.TextMid, maxLines = 1)
+            }
+        }
     }
 }
 
-/** Non-interactive container: a faint contour, so interactive things stand out. */
-@Composable
-fun Panel(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
-    val m = modifier.fillMaxWidth().clip(Rounded).background(Ink.Black).border(1.dp, Ink.RedFaint, Rounded)
-    Column(if (onClick != null) m.clickable(onClick = onClick) else m, content = content)
-}
-
-/** Small red-outlined label, e.g. "↑ weight up". */
+/** Small red-outlined label, e.g. "↑ +5 lb". */
 @Composable
 fun Tag(text: String) {
     Text(
         text,
-        color = Ink.Text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
-        modifier = Modifier.border(1.dp, Ink.RedBright, RoundedCornerShape(8.dp)).padding(horizontal = 7.dp, vertical = 2.dp),
+        style = T.Caption,
+        color = Ink.Text,
+        modifier = Modifier.border(1.dp, Ink.RedBright, Pill).padding(horizontal = 8.dp, vertical = 2.dp),
     )
 }
+
+// ------------------------------------------------------------------ layout
+
+/** Large bold title at the top of a tab, as on iOS. */
+@Composable
+fun LargeTitle(title: String, subtitle: String? = null) {
+    Column(Modifier.fillMaxWidth().padding(start = Margin, end = Margin, top = 12.dp, bottom = 8.dp)) {
+        if (subtitle != null) Text(subtitle.uppercase(), style = T.Caption.copy(letterSpacing = 0.8.sp), color = Ink.TextDim)
+        Text(title, style = T.LargeTitle, color = Ink.Text)
+    }
+}
+
+/** Grey caption above a group. */
+@Composable
+fun SectionHeader(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text.uppercase(),
+        style = T.Caption.copy(letterSpacing = 0.8.sp),
+        color = Ink.TextDim,
+        modifier = modifier.fillMaxWidth().padding(start = Margin + 16.dp, end = Margin, top = 24.dp, bottom = 8.dp),
+    )
+}
+
+@Composable
+fun SectionFooter(text: String, modifier: Modifier = Modifier) {
+    Text(text, style = T.Footnote, color = Ink.TextDim, modifier = modifier.fillMaxWidth().padding(start = Margin + 16.dp, end = Margin + 16.dp, top = 8.dp))
+}
+
+/** iOS inset-grouped list: one rounded block with hairlines between rows. */
+@Composable
+fun Group(modifier: Modifier = Modifier, content: @Composable GroupScope.() -> Unit) {
+    Column(
+        modifier.padding(horizontal = Margin).fillMaxWidth().clip(Rounded).border(1.dp, Ink.RedFaint, Rounded),
+    ) { GroupScope(this).content() }
+}
+
+class GroupScope(private val column: ColumnScope) : ColumnScope by column {
+    private var rows = 0
+
+    /** True for every row after the first. Read once per row while the group itself composes. */
+    fun nextNeedsSeparator(): Boolean = rows++ > 0
+
+    @Composable
+    fun Separator(inset: Dp = 16.dp) {
+        if (nextNeedsSeparator()) Hairline(inset)
+    }
+}
+
+@Composable
+private fun Hairline(inset: Dp) = Box(Modifier.padding(start = inset).fillMaxWidth().height(1.dp).background(Ink.Hairline))
+
+/**
+ * One row of a [Group]: title (and optional subtitle) on the left, value and chevron on the right.
+ * Every row is the same height and the same insets, so lists line up.
+ * Non-restartable so the separator is decided while the whole group composes, never when one row redraws alone.
+ */
+@Composable
+@NonRestartableComposable
+fun GroupScope.GroupRow(
+    title: String,
+    subtitle: String? = null,
+    value: String? = null,
+    chevron: Boolean = false,
+    leading: (@Composable RowScope.() -> Unit)? = null,
+    titleColor: Color = Ink.Text,
+    onClick: (() -> Unit)? = null,
+    below: (@Composable ColumnScope.() -> Unit)? = null,
+) {
+    val separator = nextNeedsSeparator()
+    GroupRowBody(separator, title, subtitle, value, chevron, leading, titleColor, onClick, below)
+}
+
+@Composable
+private fun GroupRowBody(
+    separator: Boolean,
+    title: String,
+    subtitle: String?,
+    value: String?,
+    chevron: Boolean,
+    leading: (@Composable RowScope.() -> Unit)?,
+    titleColor: Color,
+    onClick: (() -> Unit)?,
+    below: (@Composable ColumnScope.() -> Unit)?,
+) {
+    if (separator) Hairline(16.dp)
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val base = Modifier.fillMaxWidth().background(if (pressed) Ink.Red.copy(alpha = 0.12f) else Ink.Black)
+    Column(if (onClick != null) base.clickable(interactionSource = source, indication = null, onClick = onClick) else base) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (leading != null) {
+                leading()
+                Spacer(Modifier.width(12.dp))
+            }
+            Column(Modifier.weight(1f)) {
+                Text(title, style = T.Body, color = titleColor)
+                if (subtitle != null) Text(subtitle, style = T.Footnote, color = Ink.TextDim)
+            }
+            if (value != null) Text(value, style = T.Body, color = Ink.TextMid, textAlign = TextAlign.End, modifier = Modifier.padding(start = 12.dp))
+            if (chevron) Text("›", style = T.Title3.copy(fontWeight = FontWeight.Normal), color = Ink.TextDim, modifier = Modifier.padding(start = 8.dp))
+        }
+        if (below != null) Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp), content = below)
+    }
+}
+
+// ------------------------------------------------------------------ inputs and dialogs
 
 @Composable
 fun Field(
@@ -205,42 +381,45 @@ fun Field(
         value = value,
         onValueChange = onValueChange,
         modifier = modifier,
-        label = label?.let { { Text(it) } },
-        placeholder = placeholder?.let { { Text(it, color = Ink.TextDim) } },
+        label = label?.let { { Text(it, style = T.Footnote) } },
+        placeholder = placeholder?.let { { Text(it, style = T.Body, color = Ink.TextDim) } },
         singleLine = singleLine,
         minLines = minLines,
         shape = Rounded,
-        textStyle = textStyle ?: MaterialTheme.typography.bodyLarge,
-        suffix = suffix?.let { { Text(it, color = Ink.TextMid) } },
+        textStyle = textStyle ?: T.Body,
+        suffix = suffix?.let { { Text(it, style = T.Body, color = Ink.TextMid) } },
         visualTransformation = visualTransformation,
         keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
         colors = OutlinedTextFieldDefaults.colors(
-            focusedBorderColor = Ink.RedBright, unfocusedBorderColor = Ink.Red,
-            focusedLabelColor = Ink.Text, unfocusedLabelColor = Ink.TextMid,
+            focusedBorderColor = Ink.RedBright, unfocusedBorderColor = Ink.RedFaint,
+            focusedLabelColor = Ink.TextMid, unfocusedLabelColor = Ink.TextDim,
             cursorColor = Ink.Text, focusedTextColor = Ink.Text, unfocusedTextColor = Ink.Text,
             focusedContainerColor = Ink.Black, unfocusedContainerColor = Ink.Black,
         ),
     )
 }
 
-/** Dialog: black, red contour, buttons are [RedButton]s laid out by the caller. */
+/**
+ * Dialog in the iOS alert spirit: centred title, short text, then buttons.
+ * [buttons] are laid out in an equal-width row by the caller (use Modifier.weight(1f)).
+ */
 @Composable
 fun BlackDialog(
     title: String,
     onDismiss: () -> Unit,
-    buttons: @Composable () -> Unit,
+    buttons: @Composable RowScope.() -> Unit,
     content: @Composable () -> Unit,
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        modifier = Modifier.border(1.dp, Ink.Red, RoundedCornerShape(22.dp)),
-        shape = RoundedCornerShape(22.dp),
+        modifier = Modifier.border(1.dp, Ink.Red, RoundedCornerShape(24.dp)),
+        shape = RoundedCornerShape(24.dp),
         containerColor = Ink.Black,
         titleContentColor = Ink.Text,
         textContentColor = Ink.TextMid,
-        title = { Text(title, fontWeight = FontWeight.SemiBold) },
+        title = { Text(title, style = T.Headline, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()) },
         text = content,
-        confirmButton = { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { buttons() } },
+        confirmButton = { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) { buttons() } },
     )
 }
 
@@ -255,39 +434,31 @@ fun NumberDialog(
     onDismiss: () -> Unit,
     onConfirm: (Double?) -> Unit,
 ) {
-    val e = remember { NumEntry(initial, decimals = step % 1.0 != 0.0 || unit == "lb") }
+    val decimals = step % 1.0 != 0.0 || unit == "lb"
+    val e = remember { NumEntry(initial, decimals) }
     BlackDialog(
         title = title,
         onDismiss = onDismiss,
         buttons = {
-            RedButton("Cancel", onDismiss)
-            RedButton("OK", { onConfirm(e.value) }, strong = true)
+            PillButton("Cancel", onDismiss, Modifier.weight(1f), height = 46.dp)
+            PillButton("Done", { onConfirm(e.value) }, Modifier.weight(1f), style = Btn.Primary, height = 46.dp)
         },
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             ValueReadout(unit, e.text, unit, true, {}, Modifier.fillMaxWidth())
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                RedButton("− ${fmtNum(step)}", { e.step(-step) }, Modifier.weight(1f))
-                if (allowBlank) RedButton("BW", { e.clear() }, Modifier.weight(1f))
-                RedButton("+ ${fmtNum(step)}", { e.step(step) }, Modifier.weight(1f))
+                PillButton("− ${fmtNum(step)}", { e.step(-step) }, Modifier.weight(1f), height = 44.dp)
+                if (allowBlank) PillButton("BW", { e.clear() }, Modifier.weight(1f), height = 44.dp)
+                PillButton("+ ${fmtNum(step)}", { e.step(step) }, Modifier.weight(1f), height = 44.dp)
             }
-            Keypad({ e.key(it) }, decimals = step % 1.0 != 0.0 || unit == "lb")
+            Keypad({ e.key(it) }, decimals = decimals)
         }
     }
-}
-
-@Composable
-fun SectionTitle(text: String, modifier: Modifier = Modifier) {
-    Text(
-        text.uppercase(),
-        style = MaterialTheme.typography.labelMedium,
-        color = Ink.TextDim,
-        letterSpacing = 1.5.sp,
-        modifier = modifier.padding(top = 10.dp, bottom = 2.dp),
-    )
 }
 
 fun mmss(totalSec: Long): String {
     val s = maxOf(0, totalSec)
     return "%d:%02d".format(s / 60, s % 60)
 }
+
+fun plural(n: Int, word: String) = "$n $word" + if (n == 1) "" else "s"

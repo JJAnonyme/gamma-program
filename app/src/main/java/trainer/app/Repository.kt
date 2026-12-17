@@ -30,7 +30,13 @@ import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.util.UUID
 
-data class Settings(val scriptUrl: String = "", val token: String = "", val lastGym: String = "") {
+data class Settings(
+    val scriptUrl: String = "",
+    val token: String = "",
+    val lastGym: String = "",
+    /** Optional read-only GitHub token; only needed while the app's repository is private. */
+    val githubToken: String = "",
+) {
     val connected get() = scriptUrl.isNotBlank() && token.isNotBlank()
 }
 
@@ -42,6 +48,9 @@ data class AppState(
     val settings: Settings = Settings(),
     val sync: SyncStatus = SyncStatus(),
     val nextOpId: Long = 1,
+    /** A newer build waiting on GitHub, if the last check found one. Not saved. */
+    val update: UpdateInfo? = null,
+    val updateCheck: String? = null,
 )
 
 /**
@@ -122,6 +131,14 @@ class Repository(context: Context) {
         requestSync(0)
     }
 
+    fun saveGithubToken(token: String) {
+        update { it.copy(settings = it.settings.copy(githubToken = token.trim())) }
+    }
+
+    fun setUpdate(info: UpdateInfo?, message: String? = null) {
+        update { it.copy(update = info, updateCheck = message) }
+    }
+
     // ---------------------------------------------------------------- workouts
 
     fun startSession(workout: String, gym: String) {
@@ -174,6 +191,19 @@ class Repository(context: Context) {
         queue(Tabs.SESSIONS, Op.DELETE, mapOf("session_id" to a.sessionId))
     }
 
+    /** Remove a past workout and all its sets, here and in the sheet. */
+    fun deleteSession(sessionId: String) {
+        val s = _state.value
+        if (s.active?.sessionId == sessionId) update { it.copy(active = null) }
+        s.data.logs.filter { it.sessionId == sessionId }.forEach { unlogSetOf(sessionId, it.exercise, it.set) }
+        queue(Tabs.SESSIONS, Op.DELETE, mapOf("session_id" to sessionId))
+    }
+
+    fun deleteActivity(id: String) {
+        if (id.isBlank()) return
+        queue(Tabs.ACTIVITIES, Op.DELETE, mapOf("id" to id))
+    }
+
     private fun unlogSetOf(sessionId: String, exercise: String, set: Int) =
         queue(Tabs.LOG, Op.DELETE, mapOf("session_id" to sessionId, "exercise" to exercise, "set" to set.toString()))
 
@@ -187,7 +217,7 @@ class Repository(context: Context) {
     private fun write(s: AppState) {
         val o = JSONObject()
         o.put("version", 1)
-        o.put("settings", JSONObject().put("scriptUrl", s.settings.scriptUrl).put("token", s.settings.token).put("lastGym", s.settings.lastGym))
+        o.put("settings", JSONObject().put("scriptUrl", s.settings.scriptUrl).put("token", s.settings.token).put("lastGym", s.settings.lastGym).put("githubToken", s.settings.githubToken))
         o.put("nextOpId", s.nextOpId)
         o.put("tables", JSONObject().also { t -> s.data.tables.forEach { (name, rows) -> t.put(name, JSONArray(rows.map { JSONObject(it) })) } })
         o.put("pending", JSONArray(s.data.pending.map { JSONObject().put("id", it.id).put("tab", it.tab).put("kind", it.kind).put("row", JSONObject(it.row)) }))
@@ -230,7 +260,7 @@ class Repository(context: Context) {
             AppState(
                 data = TrainingData(tables, pending),
                 active = active,
-                settings = Settings(st.optString("scriptUrl"), st.optString("token"), st.optString("lastGym")),
+                settings = Settings(st.optString("scriptUrl"), st.optString("token"), st.optString("lastGym"), st.optString("githubToken")),
                 nextOpId = o.optLong("nextOpId", (pending.maxOfOrNull { it.id } ?: 0) + 1),
             )
         } catch (e: Exception) {

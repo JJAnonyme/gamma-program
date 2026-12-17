@@ -26,6 +26,12 @@ jobs:
         run: ./gradlew :app:assembleRelease
       - name: Name the file
         run: cp app/build/outputs/apk/release/app-release.apk Gamma-Program.apk
+      - name: Version numbers
+        run: echo "VERSION_CODE=$((1000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
+      - name: Replace the previous "latest" release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release delete latest --cleanup-tag -y || true
       - uses: actions/upload-artifact@v4
         with:
           name: Gamma-Program-apk
@@ -35,7 +41,13 @@ jobs:
         with:
           tag_name: latest
           name: Latest build
-          body: "Newest build of the app (commit ${{ github.sha }}). On your phone, open this page and tap Gamma-Program.apk to install or update."
+          target_commitish: ${{ github.sha }}
+          body: |
+            Newest build of the app. The app updates itself from here (Settings → Updates).
+            To install by hand, open this page on the phone and tap Gamma-Program.apk.
+
+            versionCode: ${{ env.VERSION_CODE }}
+            versionName: 1.${{ github.run_number }}
           prerelease: false
           make_latest: true
           files: Gamma-Program.apk

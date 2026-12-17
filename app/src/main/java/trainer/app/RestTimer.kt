@@ -207,7 +207,7 @@ class RestTimerService : Service() {
 }
 
 /**
- * One soft, quick three-note chime: D6 → F#6 → E6, played on the alarm stream. No vibration.
+ * One soft, quick three-note chime: D6 → F#6 → A6, played on the alarm stream. No vibration.
  * Synthesized in code (a sine with a faint overtone and a gentle attack), so there is no sound file.
  */
 object Chime {
@@ -217,7 +217,7 @@ object Chime {
     private val NOTES = listOf(
         Triple(0.00, 1174.66, 11.0), // D6
         Triple(0.09, 1479.98, 11.0), // F#6
-        Triple(0.18, 1318.51, 5.5),  // E6
+        Triple(0.18, 1760.00, 5.5),  // A6
     )
     private const val LENGTH_S = 1.0
     private const val LOUDNESS = 0.55 // of full scale: soft, but still clear in a gym

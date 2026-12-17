@@ -6,6 +6,8 @@ import org.junit.Rule
 import org.junit.Test
 import trainer.app.ui.SetEditor
 import trainer.app.ui.TodayScreen
+import trainer.app.ui.SettingsScreen
+import trainer.app.ui.HistoryScreen
 import trainer.app.ui.TrainingTheme
 import trainer.app.ui.WorkoutScreen
 import trainer.core.ActiveSession
@@ -60,6 +62,21 @@ class ScreensTest {
             .withOp(Op(2, Tabs.LOG, Op.UPSERT, SetLog(active.sessionId, active.date, "DB RDL", 2, 40.0, 6).toRow()))
         RestTimer.start(paparazzi.context, 0, "") // no-op; bar hidden
         paparazzi.snapshot { TrainingTheme { WorkoutScreen(repo, AppState(data = withSets, active = active), onLeave = {}) } }
+    }
+
+    @Test
+    fun history() {
+        val d = data.withOp(Op(9, Tabs.ACTIVITIES, Op.UPSERT, trainer.core.Activity("a1", LocalDate.parse("2026-12-10"), "ultimate", 90, "hard", "League game", "manual").toRow()))
+        paparazzi.snapshot { TrainingTheme { HistoryScreen(null, AppState(data = d)) } }
+    }
+
+    @Test
+    fun settings() {
+        paparazzi.snapshot {
+            TrainingTheme {
+                SettingsScreen(null, AppState(data = data, settings = Settings("https://script.google.com/macros/s/abc/exec", "y", "Home gym"), updateCheck = "You have the newest version."))
+            }
+        }
     }
 
     @Test

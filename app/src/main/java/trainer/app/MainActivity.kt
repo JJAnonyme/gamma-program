@@ -98,7 +98,7 @@ class MainActivity : ComponentActivity() {
                     ) { pad ->
                         Box(Modifier.fillMaxSize().padding(pad)) {
                             when (tab) {
-                                "history" -> HistoryScreen(state)
+                                "history" -> HistoryScreen(repo, state)
                                 "settings" -> SettingsScreen(repo, state)
                                 else -> TodayScreen(repo, state, onOpenWorkout = { inWorkout = true })
                             }
@@ -113,5 +113,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         // Pick up program changes Claude made in the sheet.
         (application as TrainingApp).repo.requestSync(0)
+        // Look for a newer build on GitHub (at most every few hours).
+        Updater.check(this)
     }
 }

@@ -1,0 +1,132 @@
+package trainer.app
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings as AndroidSettings
+import androidx.core.content.FileProvider
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+
+/** A build on GitHub newer than the one installed. [apiUrl] is the asset's API address. */
+data class UpdateInfo(val versionCode: Long, val versionName: String, val apiUrl: String, val downloading: Boolean = false)
+
+/**
+ * Checks the "latest" release of the app's GitHub repository and installs a newer APK.
+ * The CI build writes "versionCode: N" into the release notes, which is what gets compared.
+ * Android still shows its own "Update this app?" screen: an app can't replace itself silently.
+ */
+object Updater {
+    const val REPO = "JJAnonyme/gamma-program"
+    private const val ASSET = "Gamma-Program.apk"
+    private const val CHECK_EVERY_MS = 6 * 60 * 60 * 1000L
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var lastCheck = 0L
+
+    private fun repo(context: Context) = (context.applicationContext as TrainingApp).repo
+
+    fun installedVersion(context: Context): Pair<Long, String> {
+        val info = context.packageManager.getPackageInfo(context.packageName, 0)
+        return info.longVersionCode to (info.versionName ?: "?")
+    }
+
+    /** Called on resume (throttled) and from Settings (forced). */
+    fun check(context: Context, force: Boolean = false) {
+        val now = System.currentTimeMillis()
+        if (!force && now - lastCheck < CHECK_EVERY_MS) return
+        lastCheck = now
+        val app = context.applicationContext
+        val repo = repo(app)
+        scope.launch {
+            try {
+                val token = repo.state.value.settings.githubToken
+                val conn = open("https://api.github.com/repos/$REPO/releases/tags/latest", token, "application/vnd.github+json")
+                val code = conn.responseCode
+                if (code == 404 || code == 401 || code == 403) {
+                    repo.setUpdate(null, if (token.isBlank()) "Can't see the releases: the repository is private, so add a GitHub token below." else "GitHub refused the token (HTTP $code). Check it can read gamma-program.")
+                    return@launch
+                }
+                if (code != 200) throw Exception("GitHub answered HTTP $code")
+                val json = JSONObject(conn.inputStream.bufferedReader().readText())
+                val remote = Regex("""versionCode:\s*(\d+)""").find(json.optString("body"))?.groupValues?.get(1)?.toLong()
+                val name = Regex("""versionName:\s*(\S+)""").find(json.optString("body"))?.groupValues?.get(1) ?: "?"
+                val assets = json.getJSONArray("assets")
+                val asset = (0 until assets.length()).map { assets.getJSONObject(it) }.firstOrNull { it.optString("name") == ASSET }
+                val (installed, _) = installedVersion(app)
+                if (remote != null && asset != null && remote > installed) {
+                    repo.setUpdate(UpdateInfo(remote, name, asset.getString("url")), "Version $name is ready to install.")
+                } else {
+                    repo.setUpdate(null, "You have the newest version.")
+                }
+            } catch (e: Exception) {
+                repo.setUpdate(repo.state.value.update, "Couldn't check for updates: ${e.message ?: e.javaClass.simpleName}")
+            }
+        }
+    }
+
+    /** Downloads the APK and hands it to Android's installer. */
+    fun install(context: Context) {
+        val app = context.applicationContext
+        val repo = repo(app)
+        val info = repo.state.value.update ?: return
+        // Android asks once for "Install unknown apps" permission for this app.
+        if (!app.packageManager.canRequestPackageInstalls()) {
+            context.startActivity(
+                Intent(AndroidSettings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${app.packageName}"))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+            return
+        }
+        repo.setUpdate(info.copy(downloading = true))
+        scope.launch {
+            try {
+                val dir = File(app.cacheDir, "updates").apply { mkdirs() }
+                val file = File(dir, ASSET)
+                download(info.apiUrl, repo.state.value.settings.githubToken, file)
+                repo.setUpdate(info.copy(downloading = false))
+                val uri = FileProvider.getUriForFile(app, "${app.packageName}.files", file)
+                withContext(Dispatchers.Main) {
+                    context.startActivity(
+                        Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
+                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK),
+                    )
+                }
+            } catch (e: Exception) {
+                repo.setUpdate(info.copy(downloading = false), "Download failed: ${e.message ?: e.javaClass.simpleName}")
+            }
+        }
+    }
+
+    private fun open(url: String, token: String?, accept: String): HttpURLConnection =
+        (URL(url).openConnection() as HttpURLConnection).apply {
+            instanceFollowRedirects = false
+            connectTimeout = 20_000
+            readTimeout = 120_000
+            setRequestProperty("Accept", accept)
+            setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
+            if (!token.isNullOrBlank()) setRequestProperty("Authorization", "Bearer $token")
+        }
+
+    /** The asset API answers with a redirect to a signed download URL, which must be fetched without the token. */
+    private fun download(apiUrl: String, token: String, into: File) {
+        var conn = open(apiUrl, token, "application/octet-stream")
+        var hops = 0
+        while (conn.responseCode in 300..399 && hops++ < 5) {
+            val next = conn.getHeaderField("Location") ?: break
+            conn.disconnect()
+            conn = open(next, null, "application/octet-stream")
+        }
+        if (conn.responseCode != 200) throw Exception("HTTP ${conn.responseCode}")
+        val tmp = File(into.parentFile, into.name + ".part")
+        conn.inputStream.use { input -> tmp.outputStream().use { input.copyTo(it) } }
+        if (!tmp.renameTo(into)) { tmp.copyTo(into, overwrite = true); tmp.delete() }
+    }
+}
