@@ -8,6 +8,7 @@ import trainer.app.ui.SetEditor
 import trainer.app.ui.TodayScreen
 import trainer.app.ui.SettingsScreen
 import trainer.app.ui.HistoryScreen
+import trainer.app.ui.ProgressionScreen
 import trainer.app.ui.TrainingTheme
 import trainer.app.ui.WorkoutScreen
 import trainer.core.ActiveSession
@@ -86,5 +87,37 @@ class ScreensTest {
                 SetEditor("DB RDL · set 3", 40.0, 6, false, 5.0, true, "reps", {}, { _, _ -> })
             }
         }
+    }
+}
+
+/** The Progression tab is long; render it on a tall screen so the preview shows all of it. */
+class ProgressionPreviewTest {
+    @get:Rule
+    val paparazzi = Paparazzi(deviceConfig = DeviceConfig.PIXEL_6.copy(screenHeight = 3600), theme = "android:Theme.Material.NoActionBar")
+
+    private val data = TrainingData(
+        mapOf(Tabs.SCHEDULE to tableToRows(listOf(listOf("day", "activity", "workout", "optional"), listOf("Tue", "lift", "A", "no"), listOf("Fri", "lift", "B", "no"), listOf("Sun", "lift", "C", "no")))),
+    )
+
+    @Test
+    fun progression() {
+        // Twelve weeks of A/B/C with slowly rising loads, plus ultimate on Thursdays.
+        var d = data
+        var id = 100L
+        val start = LocalDate.parse("2026-09-28")
+        for (w in 0 until 12) {
+            if (w == 5) continue
+            listOf(1 to "A", 4 to "B", 6 to "C").forEachIndexed { k, (off, name) ->
+                if (w % 3 == 2 && k == 2) return@forEachIndexed
+                val date = start.plusWeeks(w.toLong()).plusDays(off.toLong())
+                if (date.isAfter(LocalDate.parse("2026-12-17"))) return@forEachIndexed
+                val sid = "$date-1"
+                d = d.withOp(Op(id++, Tabs.SESSIONS, Op.UPSERT, trainer.core.Session(sid, date, name, "done").toRow()))
+                for (s in 1..9) d = d.withOp(Op(id++, Tabs.LOG, Op.UPSERT, SetLog(sid, date, "Ex$s", 1, 40.0 + w * 2 + s * 5, 8).toRow()))
+            }
+            val thu = start.plusWeeks(w.toLong()).plusDays(3)
+            if (!thu.isAfter(LocalDate.parse("2026-12-17"))) d = d.withOp(Op(id++, Tabs.ACTIVITIES, Op.UPSERT, trainer.core.Activity("u$w", thu, "ultimate", 90).toRow()))
+        }
+        paparazzi.snapshot { TrainingTheme { ProgressionScreen(AppState(data = d), today = LocalDate.parse("2026-12-17")) } }
     }
 }

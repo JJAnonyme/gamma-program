@@ -37,6 +37,7 @@ import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import trainer.app.ui.HistoryScreen
+import trainer.app.ui.ProgressionScreen
 import trainer.app.ui.SettingsScreen
 import trainer.app.ui.TodayScreen
 import trainer.app.ui.TrainingTheme
@@ -91,6 +92,7 @@ class MainActivity : ComponentActivity() {
                                     )
                                     NavigationBarItem(selected = tab == "today", onClick = { tab = "today" }, icon = { Icon(Icons.Default.Home, null) }, label = { Text("Today") }, colors = colors)
                                     NavigationBarItem(selected = tab == "history", onClick = { tab = "history" }, icon = { Icon(Icons.Default.DateRange, null) }, label = { Text("History") }, colors = colors)
+                                    NavigationBarItem(selected = tab == "progress", onClick = { tab = "progress" }, icon = { Icon(trainer.app.ui.ChartIcon, null) }, label = { Text("Progression") }, colors = colors)
                                     NavigationBarItem(selected = tab == "settings", onClick = { tab = "settings" }, icon = { Icon(Icons.Default.Settings, null) }, label = { Text("Settings") }, colors = colors)
                                 }
                             }
@@ -100,6 +102,7 @@ class MainActivity : ComponentActivity() {
                             when (tab) {
                                 "history" -> HistoryScreen(repo, state)
                                 "settings" -> SettingsScreen(repo, state)
+                                "progress" -> ProgressionScreen(state)
                                 else -> TodayScreen(repo, state, onOpenWorkout = { inWorkout = true })
                             }
                         }

@@ -16,10 +16,11 @@ and Claude can edit that same sheet to change your program.
 |---|---|---|
 | ![](docs/today.png) | ![](docs/workout.png) | ![](docs/keypad.png) |
 
-| History | Settings |
-|---|---|
-| ![](docs/history.png) | ![](docs/settings.png) |
+| Progression | History | Settings |
+|---|---|---|
+| ![](docs/progression.png) | ![](docs/history.png) | ![](docs/settings.png) |
 
+- **Progression**: calendar of workouts and activities, week streak, weekly volume, and volume per workout over time.
 - **Updates itself**: checks GitHub for a newer build and installs it from Settings or the Today banner.
 - **Sharing**: see [docs/SHARING.md](docs/SHARING.md) for how friends get their own private copy.
 

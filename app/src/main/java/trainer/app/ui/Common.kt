@@ -462,3 +462,17 @@ fun mmss(totalSec: Long): String {
 }
 
 fun plural(n: Int, word: String) = "$n $word" + if (n == 1) "" else "s"
+
+/** Three rising bars, for the Progression tab. */
+val ChartIcon: androidx.compose.ui.graphics.vector.ImageVector by lazy {
+    androidx.compose.ui.graphics.vector.ImageVector.Builder("chart", 24.dp, 24.dp, 24f, 24f).apply {
+        addPath(
+            androidx.compose.ui.graphics.vector.PathParser().parsePathString(
+                "M4,20 L4,13 A1,1 0 0 1 5,12 L7,12 A1,1 0 0 1 8,13 L8,20 Z " +
+                    "M10,20 L10,8 A1,1 0 0 1 11,7 L13,7 A1,1 0 0 1 14,8 L14,20 Z " +
+                    "M16,20 L16,4 A1,1 0 0 1 17,3 L19,3 A1,1 0 0 1 20,4 L20,20 Z",
+            ).toNodes(),
+            fill = androidx.compose.ui.graphics.SolidColor(Color.Black),
+        )
+    }.build()
+}
