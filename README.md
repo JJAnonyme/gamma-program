@@ -12,6 +12,10 @@ and Claude can edit that same sheet to change your program.
 - **Activities**: log ultimate, climbing or cardio in two taps.
 - **Works offline**: everything is saved on the phone first and syncs when there's a connection.
 
+| Today | Workout | Number pad |
+|---|---|---|
+| ![](docs/today.png) | ![](docs/workout.png) | ![](docs/keypad.png) |
+
 ## Layout
 
 | Path | What |
