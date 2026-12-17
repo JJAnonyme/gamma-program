@@ -1,6 +1,6 @@
-# Training
+# Gamma Program
 
-A personal Android workout tracker. Your Google Sheet ("Training App Data") stores the plan and the log,
+A personal Android workout tracker. Your Google Sheet ("Gamma Program Data") stores the plan and the log,
 and Claude can edit that same sheet to change your program.
 
 - **One-tap logging**: every set is pre-filled from last time, or bumped up when you hit the top of the
@@ -31,5 +31,5 @@ Copy that file to the phone and open it to install. Android asks you to allow in
 
 ## Automatic builds
 
-Every push to `main` builds the app on GitHub (see `.github/workflows/build.yml`) and puts `Training.apk` on the
+Every push to `main` builds the app on GitHub (see `.github/workflows/build.yml`) and puts `Gamma-Program.apk` on the
 repository's **Releases → Latest build** page. Open that page on your phone to install or update.

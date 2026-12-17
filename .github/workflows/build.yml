@@ -25,17 +25,17 @@ jobs:
       - name: Build APK
         run: ./gradlew :app:assembleRelease
       - name: Name the file
-        run: cp app/build/outputs/apk/release/app-release.apk Training.apk
+        run: cp app/build/outputs/apk/release/app-release.apk Gamma-Program.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: Training-apk
-          path: Training.apk
+          name: Gamma-Program-apk
+          path: Gamma-Program.apk
       - name: Publish to the "latest" release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
           name: Latest build
-          body: "Newest build of the app (commit ${{ github.sha }}). On your phone, open this page and tap Training.apk to install or update."
+          body: "Newest build of the app (commit ${{ github.sha }}). On your phone, open this page and tap Gamma-Program.apk to install or update."
           prerelease: false
           make_latest: true
-          files: Training.apk
+          files: Gamma-Program.apk

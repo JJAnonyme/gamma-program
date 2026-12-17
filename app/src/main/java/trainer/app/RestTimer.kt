@@ -235,7 +235,7 @@ object Chime {
     fun play(context: Context) {
         val app = context.applicationContext
         val pm = app.getSystemService(PowerManager::class.java)
-        val wl = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "training:chime").apply { acquire(5000) }
+        val wl = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "gammaprogram:chime").apply { acquire(5000) }
         val attrs = AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_ALARM)
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)

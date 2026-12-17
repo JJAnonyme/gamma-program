@@ -13,8 +13,8 @@ android {
         applicationId = "trainer.app"
         minSdk = 29
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.3"
+        versionCode = 4
+        versionName = "0.4"
     }
 
     // A fixed key kept in the project, so every future build installs over the previous one.

@@ -1,5 +1,5 @@
 /**
- * Training App: sync endpoint for the "Training App Data" sheet.
+ * Gamma Program: sync endpoint for the "Gamma Program Data" sheet.
  *
  * Setup (once, ~5 minutes): see SETUP.md in this folder.
  *   1. In the sheet: Extensions > Apps Script. Replace everything with this file. Save.

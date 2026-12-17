@@ -3,7 +3,7 @@
 No Google Cloud project or API key is needed. A small script inside the sheet
 acts as the app's door to it. The script runs as you, and only answers requests that carry your secret token.
 
-1. Open **Training App Data** in Google Sheets on a computer.
+1. Open **Gamma Program Data** in Google Sheets on a computer.
 2. **Extensions → Apps Script**. Delete whatever is in `Code.gs`, paste the
    contents of `apps-script/Code.gs` from this project, and press **Save** (💾).
 3. In the function dropdown at the top, pick **setup** and press **Run**.
