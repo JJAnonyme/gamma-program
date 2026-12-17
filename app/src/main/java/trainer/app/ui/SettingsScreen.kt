@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.PowerManager
 import android.provider.Settings as AndroidSettings
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -41,20 +42,21 @@ fun SettingsScreen(repo: Repository, state: AppState) {
     var unrestricted by remember { mutableStateOf(pm.isIgnoringBatteryOptimizations(context.packageName)) }
 
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        Modifier.fillMaxSize().background(Ink.Black).verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("Settings", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+        Text("Settings", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Light, color = Ink.Text)
 
         SectionTitle("Google Sheet")
         Text(
             "Paste the web app URL and token from the sheet's Apps Script (see SETUP.md). " +
                 "Everything is saved on this phone first and synced when online.",
             style = MaterialTheme.typography.bodySmall,
+            color = Ink.TextMid,
         )
-        OutlinedTextField(url, { url = it }, label = { Text("Web app URL") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(token, { token = it }, label = { Text("Token") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
-        Button(onClick = { repo.saveSettings(url, token) }, modifier = Modifier.fillMaxWidth()) { Text("Save and sync") }
+        Field(url, { url = it }, Modifier.fillMaxWidth(), label = "Web app URL")
+        Field(token, { token = it }, Modifier.fillMaxWidth(), label = "Token", visualTransformation = PasswordVisualTransformation())
+        RedButton("Save and sync", { repo.saveSettings(url, token) }, Modifier.fillMaxWidth(), strong = true)
         SyncLine(repo, state)
 
         SectionTitle("Rest timer")
@@ -62,27 +64,28 @@ fun SettingsScreen(repo: Repository, state: AppState) {
             "The ding plays on the ALARM volume, so it rings over music and YouTube and when media is muted. " +
                 "If you don't hear it, turn up the alarm volume. Do Not Disturb silences it only if you've blocked alarms there.",
             style = MaterialTheme.typography.bodySmall,
+            color = Ink.TextMid,
         )
-        OutlinedButton(onClick = { RestTimer.test(context) }, modifier = Modifier.fillMaxWidth()) { Text("Test the ding") }
-        OutlinedButton(onClick = { RestTimer.start(context, 5, "test") }, modifier = Modifier.fillMaxWidth()) {
-            Text("5-second test (lock the phone now)")
-        }
+        RedButton("Test the ding", { RestTimer.test(context) }, Modifier.fillMaxWidth())
+        RedButton("5-second test (lock the phone now)", { RestTimer.start(context, 5, "test") }, Modifier.fillMaxWidth())
         if (!unrestricted) {
             Text(
                 "Some phones (Samsung, Xiaomi…) kill background apps. Let this app run unrestricted so the timer always rings.",
                 style = MaterialTheme.typography.bodySmall,
+                color = Ink.TextMid,
             )
-            OutlinedButton(
-                onClick = {
+            RedButton(
+                "Allow running in the background",
+                {
                     context.startActivity(
                         Intent(AndroidSettings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}")),
                     )
                     unrestricted = true
                 },
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text("Allow running in the background") }
+                Modifier.fillMaxWidth(),
+            )
         } else {
-            Text("Background running: allowed ✓", style = MaterialTheme.typography.bodySmall)
+            Text("Background running: allowed ✓", style = MaterialTheme.typography.bodySmall, color = Ink.TextDim)
         }
     }
 }

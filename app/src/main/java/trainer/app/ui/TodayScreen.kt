@@ -1,5 +1,6 @@
 package trainer.app.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -56,55 +57,51 @@ fun TodayScreen(repo: Repository, state: AppState, onOpenWorkout: () -> Unit) {
     }
 
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        Modifier.fillMaxSize().background(Ink.Black).verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Text(today.format(DateTimeFormatter.ofPattern("EEEE d MMMM")), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+        Text(today.format(DateTimeFormatter.ofPattern("EEEE d MMMM")), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Light, color = Ink.Text)
         val todays = data.schedule.filter { it.day == today.dayOfWeek }
         Text(
             if (todays.isEmpty()) "Nothing planned today." else "Planned: " + todays.joinToString(" + ") { it.workout.ifBlank { it.activity } + if (it.optional) " (optional)" else "" },
             style = MaterialTheme.typography.bodyMedium,
+            color = Ink.TextMid,
         )
 
         if (data.program.isEmpty()) {
-            Card(Modifier.fillMaxWidth()) {
-                Text(
-                    "No program loaded yet. Connect the sheet in Settings and sync.",
-                    Modifier.padding(16.dp),
-                )
+            Panel {
+                Text("No program loaded yet. Connect the sheet in Settings and sync.", Modifier.padding(16.dp), color = Ink.TextMid)
             }
         }
 
         val active = state.active
         if (active != null) {
-            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
+            Panel {
                 Column(Modifier.padding(16.dp)) {
-                    Text("Workout ${active.workout} in progress", style = MaterialTheme.typography.titleMedium)
-                    Button(onClick = onOpenWorkout, modifier = Modifier.fillMaxWidth().padding(top = 8.dp).height(56.dp)) { Text("Resume", fontSize = 18.sp) }
+                    Text("Workout ${active.workout} in progress", style = MaterialTheme.typography.titleMedium, color = Ink.Text)
+                    RedButton("Resume", onOpenWorkout, Modifier.fillMaxWidth().padding(top = 12.dp), strong = true, height = 60.dp)
                 }
             }
         } else if (data.program.isNotEmpty()) {
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Panel {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     val w = suggestion.workout
                     if (w != null) {
-                        Text(suggestion.reason, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                        Button(onClick = { start(w) }, modifier = Modifier.fillMaxWidth().height(64.dp)) {
-                            Text("Start workout $w", fontSize = 20.sp)
-                        }
+                        Text(suggestion.reason, style = MaterialTheme.typography.labelLarge, color = Ink.TextMid)
+                        RedButton("Start workout $w", { start(w) }, Modifier.fillMaxWidth(), strong = true, height = 68.dp)
                     } else {
-                        Text(suggestion.reason, style = MaterialTheme.typography.titleMedium)
-                        suggestion.nextUp?.let { Text("Next: $it", style = MaterialTheme.typography.bodyMedium) }
+                        Text(suggestion.reason, style = MaterialTheme.typography.titleMedium, color = Ink.Text)
+                        suggestion.nextUp?.let { Text("Next: $it", style = MaterialTheme.typography.bodyMedium, color = Ink.TextMid) }
                     }
-                    Text("Or start:", style = MaterialTheme.typography.labelMedium)
+                    SectionTitle("Or start")
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        data.workoutNames.filter { it != w }.forEach { name -> OutlinedButton(onClick = { start(name) }) { Text(name) } }
-                        OutlinedButton(onClick = { start("Other") }) { Text("Other (empty)") }
+                        data.workoutNames.filter { it != w }.forEach { name -> RedButton(name, { start(name) }, Modifier.padding(bottom = 8.dp)) }
+                        RedButton("Other (empty)", { start("Other") }, Modifier.padding(bottom = 8.dp))
                     }
                     if (data.gyms.isNotEmpty()) {
-                        Text("Gym", style = MaterialTheme.typography.labelMedium)
+                        SectionTitle("Gym")
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            data.gyms.forEach { g -> FilterChip(selected = gym == g.name, onClick = { gym = if (gym == g.name) "" else g.name }, label = { Text(g.name) }) }
+                            data.gyms.forEach { g -> Choice(g.name, gym == g.name, { gym = if (gym == g.name) "" else g.name }, Modifier.padding(bottom = 8.dp)) }
                         }
                     }
                 }
@@ -114,7 +111,7 @@ fun TodayScreen(repo: Repository, state: AppState, onOpenWorkout: () -> Unit) {
         SectionTitle("This week")
         WeekView(state, today)
 
-        OutlinedButton(onClick = { logging = true }, modifier = Modifier.fillMaxWidth().height(52.dp)) { Text("Log ultimate, climbing or cardio") }
+        RedButton("Log ultimate, climbing or cardio", { logging = true }, Modifier.fillMaxWidth(), height = 52.dp)
 
         SyncLine(repo, state)
     }
@@ -146,8 +143,8 @@ private fun WeekView(state: AppState, today: LocalDate) {
                 Text(
                     Planner.dayShort(d),
                     Modifier.width(44.dp),
-                    fontWeight = if (date == today) FontWeight.Bold else FontWeight.Normal,
-                    color = if (date == today) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                    fontWeight = if (date == today) FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (date == today) Ink.Text else Ink.TextDim,
                 )
                 Column {
                     val planned = plan.joinToString(" + ") { p ->
@@ -155,9 +152,9 @@ private fun WeekView(state: AppState, today: LocalDate) {
                         val ok = p.activity == "lift" && slots.any { it.day == d && it.workout == p.workout && it.done }
                         label + (if (ok) " ✓" else "") + (if (p.optional) " (opt)" else "")
                     }
-                    if (planned.isNotBlank()) Text(planned, style = MaterialTheme.typography.bodyMedium)
+                    if (planned.isNotBlank()) Text(planned, style = MaterialTheme.typography.bodyMedium, color = if (date == today) Ink.Text else Ink.TextMid)
                     val off = done.filter { !planned.contains(it) }
-                    if (off.isNotEmpty()) Text("Done: " + off.joinToString(", "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                    if (off.isNotEmpty()) Text("Done: " + off.joinToString(", "), style = MaterialTheme.typography.bodySmall, color = Ink.TextMid)
                 }
             }
         }
@@ -177,8 +174,8 @@ fun SyncLine(repo: Repository, state: AppState) {
         else -> "Not synced yet"
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(text, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-        if (state.settings.connected) TextButton(onClick = { repo.requestSync(0) }) { Text("Sync") }
+        Text(text, style = MaterialTheme.typography.bodySmall, color = if (s.error != null && state.settings.connected) Ink.RedBright else Ink.TextDim, modifier = Modifier.weight(1f))
+        if (state.settings.connected) RedButton("Sync", { repo.requestSync(0) }, height = 36.dp)
     }
 }
 
@@ -189,24 +186,23 @@ private fun ActivityDialog(onDismiss: () -> Unit, onSave: (String, Int?, String,
     var minutes by remember { mutableStateOf("") }
     var intensity by remember { mutableStateOf("moderate") }
     var notes by remember { mutableStateOf("") }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Log activity (today)") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("ultimate", "climbing", "conditioning", "other").forEach { s ->
-                        FilterChip(selected = sport == s, onClick = { sport = s }, label = { Text(s) })
-                    }
-                }
-                OutlinedTextField(minutes, { v -> minutes = v.filter(Char::isDigit) }, label = { Text("Minutes") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("easy", "moderate", "hard").forEach { s -> FilterChip(selected = intensity == s, onClick = { intensity = s }, label = { Text(s) }) }
-                }
-                OutlinedTextField(notes, { notes = it }, label = { Text("Notes") }, modifier = Modifier.fillMaxWidth())
-            }
+    BlackDialog(
+        title = "Log activity (today)",
+        onDismiss = onDismiss,
+        buttons = {
+            RedButton("Cancel", onDismiss)
+            RedButton("Save", { onSave(sport, minutes.toIntOrNull(), intensity, notes.trim()) }, strong = true)
         },
-        confirmButton = { TextButton(onClick = { onSave(sport, minutes.toIntOrNull(), intensity, notes.trim()) }) { Text("Save") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("ultimate", "climbing", "conditioning", "other").forEach { s -> Choice(s, sport == s, { sport = s }, Modifier.padding(bottom = 8.dp)) }
+            }
+            Field(minutes, { v -> minutes = v.filter(Char::isDigit) }, label = "Minutes", keyboardType = KeyboardType.Number)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("easy", "moderate", "hard").forEach { s -> Choice(s, intensity == s, { intensity = s }, Modifier.padding(bottom = 8.dp)) }
+            }
+            Field(notes, { notes = it }, Modifier.fillMaxWidth(), label = "Notes")
+        }
+    }
 }

@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -19,6 +20,13 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.unit.dp
+import trainer.app.ui.Ink
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
@@ -49,7 +57,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        // Black bars with light icons, whatever the system theme.
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.BLACK),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.BLACK),
+        )
         val repo = (application as TrainingApp).repo
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
@@ -67,11 +79,20 @@ class MainActivity : ComponentActivity() {
                     WorkoutScreen(repo, state, onLeave = { inWorkout = false })
                 } else {
                     Scaffold(
+                        containerColor = Ink.Black,
                         bottomBar = {
-                            NavigationBar {
-                                NavigationBarItem(selected = tab == "today", onClick = { tab = "today" }, icon = { Icon(Icons.Default.Home, null) }, label = { Text("Today") })
-                                NavigationBarItem(selected = tab == "history", onClick = { tab = "history" }, icon = { Icon(Icons.Default.DateRange, null) }, label = { Text("History") })
-                                NavigationBarItem(selected = tab == "settings", onClick = { tab = "settings" }, icon = { Icon(Icons.Default.Settings, null) }, label = { Text("Settings") })
+                            Column {
+                                Box(Modifier.fillMaxWidth().height(1.dp).background(Ink.RedFaint))
+                                NavigationBar(containerColor = Ink.Black, tonalElevation = 0.dp) {
+                                    val colors = NavigationBarItemDefaults.colors(
+                                        selectedIconColor = Ink.Text, selectedTextColor = Ink.Text,
+                                        unselectedIconColor = Ink.TextDim, unselectedTextColor = Ink.TextDim,
+                                        indicatorColor = Ink.Black,
+                                    )
+                                    NavigationBarItem(selected = tab == "today", onClick = { tab = "today" }, icon = { Icon(Icons.Default.Home, null) }, label = { Text("Today") }, colors = colors)
+                                    NavigationBarItem(selected = tab == "history", onClick = { tab = "history" }, icon = { Icon(Icons.Default.DateRange, null) }, label = { Text("History") }, colors = colors)
+                                    NavigationBarItem(selected = tab == "settings", onClick = { tab = "settings" }, icon = { Icon(Icons.Default.Settings, null) }, label = { Text("Settings") }, colors = colors)
+                                }
                             }
                         },
                     ) { pad ->

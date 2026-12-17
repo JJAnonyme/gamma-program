@@ -2,6 +2,7 @@ package trainer.app.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -121,24 +122,23 @@ fun WorkoutScreen(repo: Repository, state: AppState, onLeave: () -> Unit) {
 
     val rest by RestTimer.state.collectAsStateWithLifecycle()
 
-    Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().background(Ink.Black)) {
         Column(Modifier.fillMaxSize()) {
             // Header
-            Surface(tonalElevation = 2.dp) {
-                Row(
-                    Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    TextButton(onClick = onLeave) { Text("‹ Today") }
-                    Column(Modifier.weight(1f)) {
-                        Text("Workout ${active.workout}", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                        val sub = listOfNotNull(active.gym.ifBlank { null }, "started ${active.startTime}").joinToString(" · ")
-                        Text(sub, style = MaterialTheme.typography.bodySmall)
-                    }
-                    Button(onClick = { finishing = true }) { Text("Finish") }
+            Row(
+                Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Pressable(onLeave, Modifier.size(44.dp)) { Text("‹", fontSize = 24.sp, color = Ink.Text) }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Workout ${active.workout}", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = Ink.Text)
+                    val sub = listOfNotNull(active.gym.ifBlank { null }, "started ${active.startTime}").joinToString(" · ")
+                    Text(sub, style = MaterialTheme.typography.bodySmall, color = Ink.TextDim)
                 }
+                RedButton("Finish", { finishing = true }, height = 44.dp)
             }
-
+            Box(Modifier.fillMaxWidth().height(1.dp).background(Ink.RedFaint))
             LazyColumn(
                 Modifier.weight(1f),
                 contentPadding = PaddingValues(12.dp, 12.dp, 12.dp, if (rest != null) 140.dp else 24.dp),
@@ -193,11 +193,7 @@ fun WorkoutScreen(repo: Repository, state: AppState, onLeave: () -> Unit) {
                     }
                 }
                 item {
-                    OutlinedButton(onClick = { picking = -1 }, modifier = Modifier.fillMaxWidth().height(52.dp)) {
-                        Icon(Icons.Default.Add, null)
-                        Spacer(Modifier.width(8.dp))
-                        Text("Add exercise")
-                    }
+                    RedButton("+  Add exercise", { picking = -1 }, Modifier.fillMaxWidth(), height = 52.dp)
                 }
             }
         }
@@ -286,16 +282,20 @@ fun WorkoutScreen(repo: Repository, state: AppState, onLeave: () -> Unit) {
 private fun WarmupCard(lines: List<String>) {
     var open by remember { mutableStateOf(false) }
     val checked = remember { mutableStateMapOf<Int, Boolean>() }
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(12.dp)) {
-            Row(Modifier.fillMaxWidth().clickable { open = !open }, verticalAlignment = Alignment.CenterVertically) {
-                Text("Warm-up", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                Text("${checked.values.count { it }}/${lines.size}  ${if (open) "▲" else "▼"}")
+    Panel(onClick = { open = !open }) {
+        Column(Modifier.padding(14.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Warm-up", style = MaterialTheme.typography.titleMedium, color = Ink.Text, modifier = Modifier.weight(1f))
+                Text("${checked.values.count { it }}/${lines.size}  ${if (open) "▴" else "▾"}", color = Ink.TextMid)
             }
             if (open) lines.forEachIndexed { i, l ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = checked[i] == true, onCheckedChange = { checked[i] = it })
-                    Text(l, style = MaterialTheme.typography.bodyMedium)
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 10.dp)) {
+                    val on = checked[i] == true
+                    Pressable({ checked[i] = !on }, Modifier.size(30.dp), shape = RoundedCornerShape(8.dp), border = if (on) Ink.RedBright else Ink.Red) {
+                        if (on) Text("✓", color = Ink.Text, fontSize = 16.sp)
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Text(l, style = MaterialTheme.typography.bodyMedium, color = if (on) Ink.TextDim else Ink.TextMid)
                 }
             }
         }
@@ -315,36 +315,38 @@ private fun ExerciseCard(
     sets: @Composable () -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp)) {
+    Panel {
+        Column(Modifier.padding(start = 14.dp, end = 10.dp, top = 12.dp, bottom = 10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    Text(target, style = MaterialTheme.typography.bodySmall)
+                    Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = Ink.Text)
+                    Text(target, style = MaterialTheme.typography.bodySmall, color = Ink.TextMid)
                 }
                 Box {
-                    IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "Options") }
-                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                        listOf("swap" to "Swap exercise", "add_set" to "Add a set", "remove_set" to "Remove last set", "up" to "Move up", "down" to "Move down")
-                            .forEach { (k, label) -> DropdownMenuItem(text = { Text(label) }, onClick = { menu = false; onMenu(k) }) }
-                        if (canRemove) DropdownMenuItem(text = { Text("Remove exercise") }, onClick = { menu = false; onMenu("remove") })
+                    Pressable({ menu = true }, Modifier.size(40.dp), border = Ink.RedFaint) { Text("⋯", color = Ink.TextMid, fontSize = 18.sp) }
+                    DropdownMenu(
+                        expanded = menu,
+                        onDismissRequest = { menu = false },
+                        modifier = Modifier.background(Ink.Black).border(1.dp, Ink.Red, Rounded),
+                        shape = Rounded,
+                        containerColor = Ink.Black,
+                    ) {
+                        val entries = listOf("swap" to "Swap exercise", "add_set" to "Add a set", "remove_set" to "Remove last set", "up" to "Move up", "down" to "Move down") +
+                            (if (canRemove) listOf("remove" to "Remove exercise") else emptyList())
+                        entries.forEach { (k, label) ->
+                            DropdownMenuItem(text = { Text(label, color = Ink.Text) }, onClick = { menu = false; onMenu(k) })
+                        }
                     }
                 }
             }
             if (lastTime.isNotBlank() || progressed) {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(end = 8.dp)) {
-                    if (lastTime.isNotBlank()) Text("Last: $lastTime", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-                    if (progressed) {
-                        Text(
-                            if (bodyweight) "↑ make it harder" else "↑ weight up",
-                            color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold,
-                            modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(Green).padding(horizontal = 6.dp, vertical = 2.dp),
-                        )
-                    }
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp, end = 4.dp)) {
+                    Text(if (lastTime.isNotBlank()) "Last  $lastTime" else "", style = MaterialTheme.typography.bodySmall, color = Ink.TextDim, modifier = Modifier.weight(1f))
+                    if (progressed) Tag(if (bodyweight) "↑ harder" else "↑ weight up")
                 }
             }
-            if (cue.isNotBlank()) Text(cue, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp, end = 8.dp))
-            Spacer(Modifier.height(4.dp))
+            if (cue.isNotBlank()) Text(cue, style = MaterialTheme.typography.bodySmall, color = Ink.TextDim, modifier = Modifier.padding(top = 4.dp, end = 4.dp))
+            Spacer(Modifier.height(6.dp))
             sets()
         }
     }
@@ -362,42 +364,51 @@ private fun SetRow(
     onReps: () -> Unit,
     onCheck: () -> Unit,
 ) {
-    val faded = if (done) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface
+    val textColor = when {
+        done -> Ink.TextMid
+        isNext -> Ink.Text
+        else -> Ink.TextMid
+    }
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(end = 8.dp),
+        Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("$set", modifier = Modifier.width(28.dp), style = MaterialTheme.typography.titleMedium, color = faded)
+        Text("$set", modifier = Modifier.width(24.dp), style = MaterialTheme.typography.titleMedium, color = Ink.TextDim)
         val wText = when {
             weight != null -> "${fmtNum(weight)} lb"
             loadType == LoadType.WEIGHT -> "— lb"
             else -> "BW"
         }
-        ValueBox(wText, Modifier.weight(1f), faded, onWeight)
+        val boxBorder = if (done) Ink.RedFaint else Ink.Red
+        Pressable(onWeight, Modifier.weight(1f).height(48.dp), border = boxBorder) { Text(wText, style = MaterialTheme.typography.titleMedium, color = textColor) }
         Spacer(Modifier.width(8.dp))
         val rText = (reps?.toString() ?: "—") + if (loadType == LoadType.TIME) " s" else " reps"
-        ValueBox(rText, Modifier.weight(1f), faded, onReps)
+        Pressable(onReps, Modifier.weight(1f).height(48.dp), border = boxBorder) { Text(rText, style = MaterialTheme.typography.titleMedium, color = textColor) }
         Spacer(Modifier.width(12.dp))
-        val bg = when {
-            done -> Green
-            isNext -> MaterialTheme.colorScheme.primaryContainer
-            else -> MaterialTheme.colorScheme.surfaceVariant
-        }
-        Box(
-            Modifier.size(52.dp).clip(CircleShape).background(bg).clickable(onClick = onCheck),
-            contentAlignment = Alignment.Center,
+        // Done: bright thick ring. Next: normal ring. Later: faint ring.
+        Pressable(
+            onCheck,
+            Modifier.size(54.dp),
+            shape = CircleShape,
+            border = when {
+                done -> Ink.RedBright
+                isNext -> Ink.Red
+                else -> Ink.RedFaint
+            },
+            borderWidth = if (done) 2.5.dp else 1.dp,
         ) {
-            Icon(Icons.Default.Check, if (done) "Done" else "Mark done", tint = if (done) Color.White else MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(30.dp))
+            Icon(
+                Icons.Default.Check,
+                if (done) "Done" else "Mark done",
+                tint = when {
+                    done -> Ink.Text
+                    isNext -> Ink.TextMid
+                    else -> Ink.TextDim
+                },
+                modifier = Modifier.size(28.dp),
+            )
         }
     }
-}
-
-@Composable
-private fun ValueBox(text: String, modifier: Modifier, color: Color, onClick: () -> Unit) {
-    Box(
-        modifier.height(44.dp).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)).clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) { Text(text, style = MaterialTheme.typography.titleMedium, color = color) }
 }
 
 @Composable
@@ -411,20 +422,24 @@ private fun RestBar(endsAt: Long, totalSec: Int, label: String, modifier: Modifi
         }
     }
     val left = ((endsAt - now + 999) / 1000).coerceAtLeast(0)
-    Surface(modifier.fillMaxWidth(), tonalElevation = 6.dp, shadowElevation = 8.dp) {
-        Column(Modifier.navigationBarsPadding().padding(12.dp)) {
-            LinearProgressIndicator(progress = { (left.toFloat() / totalSec).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
-                Column(Modifier.weight(1f)) {
-                    Text(mmss(left), fontSize = 36.sp, fontWeight = FontWeight.Bold)
-                    Text("Next: $label", style = MaterialTheme.typography.bodySmall)
-                }
-                OutlinedButton(onClick = { RestTimer.addSeconds(context, -15) }) { Text("−15") }
-                Spacer(Modifier.width(6.dp))
-                OutlinedButton(onClick = { RestTimer.addSeconds(context, 15) }) { Text("+15") }
-                Spacer(Modifier.width(6.dp))
-                Button(onClick = { RestTimer.skip(context) }) { Text("Skip") }
+    val frac = (left.toFloat() / totalSec).coerceIn(0f, 1f)
+    Column(
+        modifier.fillMaxWidth().background(Ink.Black).navigationBarsPadding(),
+    ) {
+        // Thin red line that drains as the rest runs out.
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Ink.RedFaint)) {
+            Box(Modifier.fillMaxWidth(frac).height(1.dp).background(Ink.RedBright))
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+            Column(Modifier.weight(1f)) {
+                Text(mmss(left), fontSize = 40.sp, fontWeight = FontWeight.Light, color = Ink.Text)
+                Text("next  $label", style = MaterialTheme.typography.bodySmall, color = Ink.TextDim)
             }
+            RedButton("−15", { RestTimer.addSeconds(context, -15) }, height = 44.dp)
+            Spacer(Modifier.width(6.dp))
+            RedButton("+15", { RestTimer.addSeconds(context, 15) }, height = 44.dp)
+            Spacer(Modifier.width(6.dp))
+            RedButton("Skip", { RestTimer.skip(context) }, strong = true, height = 44.dp)
         }
     }
 }
@@ -441,26 +456,22 @@ private fun LoggedSetDialog(
     var weight by remember { mutableStateOf(log.weightLb) }
     var reps by remember { mutableStateOf(log.reps) }
     var field by remember { mutableStateOf<String?>(null) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("${log.exercise} · set ${log.set}") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Already logged. Change it or undo it.")
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { field = "w" }, modifier = Modifier.weight(1f)) { Text(weight?.let { "${fmtNum(it)} lb" } ?: "BW") }
-                    OutlinedButton(onClick = { field = "r" }, modifier = Modifier.weight(1f)) { Text("${reps ?: "—"} ${if (loadType == LoadType.TIME) "s" else "reps"}") }
-                }
-            }
+    BlackDialog(
+        title = "${log.exercise} · set ${log.set}",
+        onDismiss = onDismiss,
+        buttons = {
+            RedButton("Undo set", onDelete)
+            RedButton("Save", { onSave(weight, reps) }, strong = true)
         },
-        confirmButton = { TextButton(onClick = { onSave(weight, reps) }) { Text("Save") } },
-        dismissButton = {
-            Row {
-                TextButton(onClick = onDelete) { Text("Undo set", color = MaterialTheme.colorScheme.error) }
-                TextButton(onClick = onDismiss) { Text("Cancel") }
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Already logged. Change it or undo it.")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                RedButton(weight?.let { "${fmtNum(it)} lb" } ?: "BW", { field = "w" }, Modifier.weight(1f))
+                RedButton("${reps ?: "—"} ${if (loadType == LoadType.TIME) "s" else "reps"}", { field = "r" }, Modifier.weight(1f))
             }
-        },
-    )
+        }
+    }
     when (field) {
         "w" -> NumberDialog("Weight", weight, step, "lb", true, { field = null }) { weight = it; field = null }
         "r" -> NumberDialog(if (loadType == LoadType.TIME) "Seconds" else "Reps", reps?.toDouble(), 1.0, if (loadType == LoadType.TIME) "s" else "reps", false, { field = null }) { reps = it?.toInt(); field = null }
@@ -474,30 +485,28 @@ fun ExercisePicker(data: trainer.core.TrainingData, title: String, onDismiss: ()
     val list = data.exercises
         .filter { query.isBlank() || it.name.contains(query, true) || it.muscleGroup.contains(query, true) || it.fullName.contains(query, true) }
         .sortedWith(compareBy({ rank[it.status] ?: 1 }, { it.muscleGroup }, { it.name }))
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = {
-            Column {
-                OutlinedTextField(query, { query = it }, placeholder = { Text("Search name or muscle") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                LazyColumn(Modifier.heightIn(max = 420.dp).padding(top = 8.dp)) {
-                    if (query.isNotBlank() && list.none { it.name.equals(query.trim(), true) }) {
-                        item {
-                            Text("+ New: \"${query.trim()}\"", Modifier.fillMaxWidth().clickable { onPick(query.trim()) }.padding(vertical = 12.dp), color = MaterialTheme.colorScheme.primary)
-                        }
-                    }
-                    itemsIndexed(list) { _, ex ->
-                        Column(Modifier.fillMaxWidth().clickable { onPick(ex.name) }.padding(vertical = 10.dp)) {
-                            Text(ex.name, style = MaterialTheme.typography.bodyLarge)
-                            Text(listOf(ex.muscleGroup, ex.status.takeIf { it != "active" }).filterNotNull().filter { it.isNotBlank() }.joinToString(" · "), style = MaterialTheme.typography.bodySmall)
-                        }
-                        HorizontalDivider()
+    BlackDialog(title = title, onDismiss = onDismiss, buttons = { RedButton("Close", onDismiss) }) {
+        Column {
+            Field(query, { query = it }, Modifier.fillMaxWidth(), placeholder = "Search name or muscle")
+            LazyColumn(Modifier.heightIn(max = 420.dp).padding(top = 8.dp)) {
+                if (query.isNotBlank() && list.none { it.name.equals(query.trim(), true) }) {
+                    item {
+                        Text("+ New: \"${query.trim()}\"", Modifier.fillMaxWidth().clickable { onPick(query.trim()) }.padding(vertical = 12.dp), color = Ink.Text)
                     }
                 }
+                itemsIndexed(list) { _, ex ->
+                    Column(Modifier.fillMaxWidth().clickable { onPick(ex.name) }.padding(vertical = 10.dp)) {
+                        Text(ex.name, style = MaterialTheme.typography.bodyLarge, color = if (ex.status == "dropped") Ink.TextDim else Ink.Text)
+                        Text(
+                            listOf(ex.muscleGroup, ex.status.takeIf { it != "active" }.orEmpty()).filter { it.isNotBlank() }.joinToString(" · "),
+                            style = MaterialTheme.typography.bodySmall, color = Ink.TextDim,
+                        )
+                    }
+                    Box(Modifier.fillMaxWidth().height(1.dp).background(Ink.RedFaint))
+                }
             }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
-    )
+        }
+    }
 }
 
 @Composable
@@ -510,25 +519,26 @@ private fun FinishDialog(
 ) {
     var climbing by remember { mutableStateOf("none") }
     var notes by remember { mutableStateOf("") }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(if (nothingLogged) "Nothing logged yet" else "Finish workout") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (!nothingLogged && status == "partial") Text("Some sets weren't done. It'll be saved as a partial session, which is fine.")
-                Text("Climbing today?", style = MaterialTheme.typography.labelLarge)
+    BlackDialog(
+        title = if (nothingLogged) "Nothing logged yet" else "Finish workout",
+        onDismiss = onDismiss,
+        buttons = {
+            RedButton("Keep going", onDismiss)
+            if (nothingLogged) RedButton("Discard", onDiscard, strong = true)
+            else RedButton("Save", { onFinish(climbing, notes.trim()) }, strong = true)
+        },
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (!nothingLogged && status == "partial") Text("Some sets weren't done. It'll be saved as a partial session, which is fine.")
+            if (!nothingLogged) {
+                Text("Climbing today?", color = Ink.Text)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("none" to "No", "before" to "Before", "after" to "After").forEach { (k, l) ->
-                        FilterChip(selected = climbing == k, onClick = { climbing = k }, label = { Text(l) })
+                        Choice(l, climbing == k, { climbing = k })
                     }
                 }
-                OutlinedTextField(notes, { notes = it }, label = { Text("Notes (energy, pain, anything)") }, modifier = Modifier.fillMaxWidth(), minLines = 2)
+                Field(notes, { notes = it }, Modifier.fillMaxWidth(), label = "Notes (energy, pain, anything)", singleLine = false, minLines = 2)
             }
-        },
-        confirmButton = {
-            if (nothingLogged) TextButton(onClick = onDiscard) { Text("Discard session") }
-            else TextButton(onClick = { onFinish(climbing, notes.trim()) }) { Text("Save") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Keep going") } },
-    )
+        }
+    }
 }
