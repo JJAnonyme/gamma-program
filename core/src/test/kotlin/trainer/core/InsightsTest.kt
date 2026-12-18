@@ -58,6 +58,13 @@ class InsightsTest {
 }
 
 class ClockTest {
+    @Test fun nextUpSkipsLoggedSets() {
+        val a = ActiveSession("s", LocalDate.parse("2026-12-18"), "B", "", "18:00", listOf(SessionItem("RDL", 2, 6, 8, null), SessionItem("Calf", 3, 6, 10, null)))
+        val logs = listOf(SetLog("s", LocalDate.parse("2026-12-18"), "RDL", 1, 40.0, 7), SetLog("s", LocalDate.parse("2026-12-18"), "RDL", 2, 40.0, 6), SetLog("other", LocalDate.parse("2026-12-18"), "Calf", 1, 40.0, 6))
+        assertEquals("Calf" to 1, a.nextUp(logs))
+        assertEquals("RDL" to 1, a.nextUp(emptyList()))
+    }
+
     @Test fun pausedTimeIsLeftOut() {
         var a = ActiveSession("s", LocalDate.parse("2026-12-18"), "A", "", "18:00", emptyList(), startedAtMs = 0L + 1_000)
         assertEquals(60_000, a.elapsedMs(61_000))

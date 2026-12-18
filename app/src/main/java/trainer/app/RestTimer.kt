@@ -22,6 +22,8 @@ import android.os.PowerManager
 import android.os.SystemClock
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.exp
 import kotlin.math.sin
@@ -95,51 +97,87 @@ internal object Armed {
     }
 }
 
+/**
+ * One foreground service for the whole workout. While a workout is in progress it keeps an ongoing
+ * notification: workout clock, next set, Pause/Resume, and a tap that opens the workout. During a rest
+ * the same notification shows the rest countdown with +15 s and Skip, and the service rings the
+ * chime when the rest ends (exact alarm plus an in-process backup, see [Armed]).
+ * It stops itself when there is neither a workout nor a rest running.
+ */
 class RestTimerService : Service() {
     companion object {
         const val ACTION_START = "start"
         const val ACTION_STOP = "stop"
         const val ACTION_ADD = "add15"
         const val ACTION_FIRE = "fire"
+        const val ACTION_PAUSE = "pause"
+        const val ACTION_SYNC = "sync"
         const val EXTRA_ENDS_AT = "endsAt"
+        const val EXTRA_OPEN_WORKOUT = "openWorkout"
         private const val CHANNEL = "rest_timer"
         private const val NOTIF_ID = 42
+
+        @Volatile var running = false
+            private set
     }
 
     private val handler = Handler(Looper.getMainLooper())
     private val backup = Runnable { fire(RestTimer.state.value?.endsAt ?: 0L) }
+    private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main)
+
+    /** Refreshes the text once a second while resting, since it shows the workout clock as text then. */
+    private val tick = object : Runnable {
+        override fun run() {
+            refresh()
+            if (RestTimer.state.value != null && repo().state.value.active != null) handler.postDelayed(this, 1000)
+        }
+    }
+
+    private fun repo() = (application as TrainingApp).repo
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
+        running = true
         val nm = getSystemService(NotificationManager::class.java)
         if (nm.getNotificationChannel(CHANNEL) == null) {
-            val ch = NotificationChannel(CHANNEL, "Rest timer", NotificationManager.IMPORTANCE_LOW).apply {
-                description = "Countdown between sets. The ding itself plays on the alarm volume."
+            val ch = NotificationChannel(CHANNEL, "Workout and rest timer", NotificationManager.IMPORTANCE_LOW).apply {
+                description = "Shows the workout in progress and the rest countdown. The chime itself plays on the alarm volume."
                 setSound(null, null)
                 enableVibration(false)
             }
             nm.createNotificationChannel(ch)
         }
+        // Keep the notification in step with the app: sets logged, pause, rest started or skipped.
+        scope.launch {
+            kotlinx.coroutines.flow.combine(repo().state, RestTimer.state) { s, r -> Triple(s.active, s.data.logs.size, r) }
+                .collect { (_, _, r) ->
+                    refresh()
+                    handler.removeCallbacks(tick)
+                    if (r != null) handler.postDelayed(tick, 1000)
+                    stopIfIdle()
+                }
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         // Every start must promote to foreground quickly, whatever the action.
+        goForeground()
         val state = RestTimer.state.value
-        goForeground(state)
         when (intent?.action) {
-            ACTION_START -> state?.let { schedule(it.endsAt) } ?: stop()
+            ACTION_START -> if (state != null) schedule(state.endsAt) else stopIfIdle()
             ACTION_ADD -> RestTimer.addSeconds(this, 15)
-            ACTION_STOP -> { Armed.set(this, 0L); RestTimer.clear(); stop() }
+            ACTION_STOP -> { Armed.set(this, 0L); RestTimer.clear(); endRest() }
             ACTION_FIRE -> fire(intent.getLongExtra(EXTRA_ENDS_AT, 0L))
-            else -> if (state == null) stop()
+            ACTION_PAUSE -> repo().togglePause()
+            else -> stopIfIdle()
         }
         return START_NOT_STICKY
     }
 
-    private fun goForeground(state: RestState?) {
-        val n = buildNotification(state)
+    private fun goForeground() {
+        val n = buildNotification()
         if (Build.VERSION.SDK_INT >= 34) {
             startForeground(NOTIF_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         } else {
@@ -147,39 +185,75 @@ class RestTimerService : Service() {
         }
     }
 
-    private fun buildNotification(state: RestState?): Notification {
+    private fun refresh() {
+        if (repo().state.value.active == null && RestTimer.state.value == null) return
+        getSystemService(NotificationManager::class.java).notify(NOTIF_ID, buildNotification())
+    }
+
+    private fun action(code: Int, label: String, act: String) = Notification.Action.Builder(
+        null, label,
+        PendingIntent.getService(this, code, Intent(this, RestTimerService::class.java).setAction(act), PendingIntent.FLAG_IMMUTABLE),
+    ).build()
+
+    private fun clock(ms: Long): String {
+        val s = ms / 1000
+        return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%d:%02d".format(s / 60, s % 60)
+    }
+
+    private fun buildNotification(): Notification {
+        val rest = RestTimer.state.value
+        val app = repo().state.value
+        val active = app.active
+        // Tapping opens the workout; the notification stays (it's ongoing and not auto-cancelled).
         val open = PendingIntent.getActivity(
             this, 0,
-            Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
-            PendingIntent.FLAG_IMMUTABLE,
+            Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP).putExtra(EXTRA_OPEN_WORKOUT, true),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val b = Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_timer)
             .setContentIntent(open)
             .setOnlyAlertOnce(true)
+            .setOngoing(true)
+            .setAutoCancel(false)
             .setCategory(Notification.CATEGORY_STOPWATCH)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
-        if (state == null) return b.setContentTitle("Rest timer").build()
-        val add = PendingIntent.getService(
-            this, 1, Intent(this, RestTimerService::class.java).setAction(ACTION_ADD), PendingIntent.FLAG_IMMUTABLE,
-        )
-        val skip = PendingIntent.getService(
-            this, 2, Intent(this, RestTimerService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE,
-        )
-        return b.setContentTitle("Rest · next: ${state.label}")
-            .setWhen(state.endsAt)
-            .setShowWhen(true)
-            .setUsesChronometer(true)
-            .setChronometerCountDown(true)
-            .setOngoing(true)
-            .addAction(Notification.Action.Builder(null, "+15 s", add).build())
-            .addAction(Notification.Action.Builder(null, "Skip", skip).build())
-            .build()
+            .setColor(0xFFD0363E.toInt())
+
+        if (active == null) {
+            // Rest without a workout (the 5-second test in Settings).
+            if (rest == null) return b.setContentTitle("Rest timer").build()
+            return b.setContentTitle("Rest · next: ${rest.label}")
+                .setWhen(rest.endsAt).setShowWhen(true).setUsesChronometer(true).setChronometerCountDown(true)
+                .addAction(action(1, "+15 s", ACTION_ADD)).addAction(action(2, "Skip", ACTION_STOP))
+                .build()
+        }
+
+        val now = System.currentTimeMillis()
+        val elapsed = active.elapsedMs(now)
+        val next = active.nextUp(app.data.logs)?.let { (ex, set) -> "Next: $ex · set $set" } ?: "All sets done · tap to finish"
+        return when {
+            rest != null -> b.setContentTitle("Rest · Workout ${active.workout}")
+                .setContentText("Workout ${clock(elapsed)}${if (active.paused) " (paused)" else ""}  ·  $next")
+                .setWhen(rest.endsAt).setShowWhen(true).setUsesChronometer(true).setChronometerCountDown(true)
+                .addAction(action(1, "+15 s", ACTION_ADD)).addAction(action(2, "Skip rest", ACTION_STOP))
+                .build()
+            active.paused -> b.setContentTitle("Workout ${active.workout} · paused at ${clock(elapsed)}")
+                .setContentText(next)
+                .setShowWhen(false)
+                .addAction(action(5, "Resume", ACTION_PAUSE))
+                .build()
+            else -> b.setContentTitle("Workout ${active.workout} in progress")
+                .setContentText(next)
+                .setWhen(now - elapsed).setShowWhen(true).setUsesChronometer(true).setChronometerCountDown(false)
+                .addAction(action(5, "Pause", ACTION_PAUSE))
+                .build()
+        }
     }
 
     private fun schedule(endsAt: Long) {
         Armed.set(this, endsAt)
-        getSystemService(NotificationManager::class.java).notify(NOTIF_ID, buildNotification(RestTimer.state.value))
+        refresh()
         val am = getSystemService(AlarmManager::class.java)
         val pi = firePendingIntent(endsAt)
         val canExact = Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms()
@@ -204,25 +278,48 @@ class RestTimerService : Service() {
         // Rings only for the armed end time, and only once, even if the alarm and the backup
         // arrive together or the app was killed and restarted in between.
         if (!Armed.claim(this, endsAt)) {
-            if (RestTimer.state.value == null) stop()
+            if (RestTimer.state.value == null) endRest()
             return
         }
         handler.removeCallbacks(backup)
         Chime.play(this)
         RestTimer.clear()
-        stop()
+        endRest()
     }
 
-    private fun stop() {
+    /** The rest is over: cancel its alarm, and keep running only if a workout is still on. */
+    private fun endRest() {
         handler.removeCallbacks(backup)
         getSystemService(AlarmManager::class.java).cancel(firePendingIntent(0L))
+        refresh()
+        stopIfIdle()
+    }
+
+    private fun stopIfIdle() {
+        if (RestTimer.state.value != null || repo().state.value.active != null) return
+        handler.removeCallbacks(backup)
+        handler.removeCallbacks(tick)
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
 
     override fun onDestroy() {
+        running = false
         handler.removeCallbacks(backup)
+        handler.removeCallbacks(tick)
+        scope.cancel()
         super.onDestroy()
+    }
+}
+
+/** Starts the workout notification when a workout begins, and lets the service stop when it ends. */
+object WorkoutNotification {
+    fun sync(context: Context, workoutActive: Boolean) {
+        val i = Intent(context, RestTimerService::class.java).setAction(RestTimerService.ACTION_SYNC)
+        when {
+            workoutActive -> runCatching { context.startForegroundService(i) }
+            RestTimerService.running -> runCatching { context.startService(i) }
+        }
     }
 }
 

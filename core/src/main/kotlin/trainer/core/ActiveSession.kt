@@ -46,6 +46,17 @@ data class ActiveSession(
         return copy(items = l)
     }
 
+    /** The first set not logged yet, in order: (exercise, set number). Null when every set is done. */
+    fun nextUp(logs: List<SetLog>): Pair<String, Int>? {
+        val mine = logs.filter { it.sessionId == sessionId }
+        for (item in items) {
+            val done = mine.filter { it.exercise.equals(item.exercise, ignoreCase = true) }.map { it.set }.toSet()
+            val next = (1..item.sets).firstOrNull { it !in done } ?: continue
+            return item.exercise to next
+        }
+        return null
+    }
+
     /** done = every planned set logged; partial otherwise. */
     fun status(logs: List<SetLog>): String {
         val mine = logs.filter { it.sessionId == sessionId }

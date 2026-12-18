@@ -67,6 +67,14 @@ class TrainingApp : Application() {
 }
 
 class MainActivity : ComponentActivity() {
+    /** Bumped when the workout notification is tapped, to open the workout screen. */
+    private val openWorkout = androidx.compose.runtime.mutableIntStateOf(0)
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        if (intent.getBooleanExtra(RestTimerService.EXTRA_OPEN_WORKOUT, false)) openWorkout.intValue++
+    }
+
     private val notifPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -88,6 +96,14 @@ class MainActivity : ComponentActivity() {
                 val state by repo.state.collectAsStateWithLifecycle()
                 var tab by rememberSaveable { mutableStateOf("today") }
                 var inWorkout by rememberSaveable { mutableStateOf(state.active != null) }
+                androidx.compose.runtime.LaunchedEffect(openWorkout.intValue) {
+                    if (openWorkout.intValue > 0 && state.active != null) inWorkout = true
+                }
+                // Ongoing notification for as long as a workout is in progress.
+                val context = androidx.compose.ui.platform.LocalContext.current
+                androidx.compose.runtime.LaunchedEffect(state.active?.sessionId) {
+                    WorkoutNotification.sync(context, state.active != null)
+                }
 
                 val tabs = listOf("today", "history", "progress", "settings")
                 val showWorkout = inWorkout && state.active != null
