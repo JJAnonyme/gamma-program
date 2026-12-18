@@ -28,7 +28,7 @@ private class Burst(val x: Float, val y: Float, val start: Float, val color: Col
 
 /**
  * A small celebration when a workout is finished, in Material's flat geometric style: four little
- * bursts of rounded strokes (two red, two faint steel blue) around a short "Workout complete".
+ * waves of small bursts of rounded strokes (mostly red, some faint steel blue) around "Workout complete".
  * Plays once for each new [trigger] (a timestamp), then draws nothing.
  */
 @Composable
@@ -37,22 +37,27 @@ fun Celebration(trigger: Long, title: String = "Workout complete", frozenAt: Flo
     // Only right after finishing, not when the app is reopened later.
     if (frozenAt == null && System.currentTimeMillis() - trigger > 10_000) return
     val t = remember(trigger) { Animatable(frozenAt ?: 0f) }
-    LaunchedEffect(trigger) { if (frozenAt == null) t.animateTo(1f, tween(1700, easing = LinearEasing)) }
+    LaunchedEffect(trigger) { if (frozenAt == null) t.animateTo(1f, tween(2300, easing = LinearEasing)) }
     if (t.value >= 1f) return
 
     val bursts = remember(trigger) {
         val r = Random(trigger)
-        // Four small bursts around the title: two red, two faint blue. Cute, not a light show.
-        val spots = listOf(0.28f to 0.30f, 0.72f to 0.26f, 0.38f to 0.62f, 0.66f to 0.58f)
+        // Eleven bursts in three quick waves around the title, about two-thirds red and one-third
+        // faint steel blue. Still small, flat strokes: busy enough to feel like a celebration.
+        val spots = listOf(
+            0.26f to 0.28f, 0.72f to 0.24f, 0.50f to 0.16f,
+            0.20f to 0.58f, 0.80f to 0.54f, 0.38f to 0.70f, 0.64f to 0.68f,
+            0.34f to 0.36f, 0.68f to 0.40f, 0.14f to 0.40f, 0.86f to 0.36f,
+        )
         spots.mapIndexed { i, (x, y) ->
-            val blue = i == 1 || i == 2
+            val blue = i % 3 == 1
             Burst(
                 x = x + (r.nextFloat() - 0.5f) * 0.06f,
                 y = y + (r.nextFloat() - 0.5f) * 0.05f,
-                start = i * 0.11f,
-                color = if (blue) Ink.Blue.copy(alpha = 0.5f) else Ink.RedBright,
-                rays = 8,
-                reach = if (blue) 0.09f else 0.11f,
+                start = i * 0.055f + r.nextFloat() * 0.03f,
+                color = if (blue) Ink.Blue.copy(alpha = 0.55f) else if (i % 2 == 0) Ink.RedBright else Ink.Red,
+                rays = if (blue) 8 else 10,
+                reach = if (blue) 0.08f else 0.10f + r.nextFloat() * 0.04f,
                 tilt = r.nextFloat() * (2 * PI.toFloat()),
             )
         }
