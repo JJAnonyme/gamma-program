@@ -60,18 +60,21 @@ import trainer.app.R
 import trainer.core.fmtNum
 
 /**
- * The whole palette: pure black, one dark red for contours, and greys for text.
+ * The palette: pure black, dark red for contours, greys for text, and steel blue for climbing only.
  * Hierarchy comes from type weight, brightness and border weight, never from extra colours.
+ * Lines and dim text were raised so they read clearly on black (dim text is ~6.5:1 contrast).
  */
 object Ink {
     val Black = Color(0xFF000000)
-    val Red = Color(0xFF8E1F24)          // standard contour
-    val RedBright = Color(0xFFC8323A)    // pressed / selected / primary
-    val RedFaint = Color(0xFF8E1F24).copy(alpha = 0.40f) // inactive contours
-    val Hairline = Color(0xFF8E1F24).copy(alpha = 0.28f) // separators inside groups
+    val Red = Color(0xFF9A2228)          // standard contour
+    val RedBright = Color(0xFFD0363E)    // pressed / selected / primary
+    val RedFaint = Color(0xFF9A2228).copy(alpha = 0.75f) // inactive contours
+    val Hairline = Color(0xFF9A2228).copy(alpha = 0.55f) // separators inside groups
     val Text = Color(0xFFF2F2F2)
-    val TextMid = Color(0xFFA8A8A8)
-    val TextDim = Color(0xFF6E6E6E)
+    val TextMid = Color(0xFFBDBDBD)
+    val TextDim = Color(0xFF8C8C8C)
+    val Blue = Color(0xFF5B83AD)         // climbing
+    val BlueFaint = Color(0xFF5B83AD).copy(alpha = 0.55f)
 }
 
 /** Screen edge margin, used everywhere so things line up. */
@@ -196,9 +199,14 @@ fun PillButton(
     if (style == Btn.Quiet) {
         val source = remember { MutableInteractionSource() }
         val pressed by source.collectIsPressedAsState()
+        val haptic = LocalHapticFeedback.current
+        val a by animateFloatAsState(if (pressed) 0.4f else 1f, tween(if (pressed) 50 else 200), label = "quiet")
         Box(
-            modifier.heightIn(min = 44.dp).alpha(if (pressed) 0.45f else 1f)
-                .clickable(interactionSource = source, indication = null, enabled = enabled, onClick = onClick)
+            modifier.heightIn(min = 44.dp).alpha(a)
+                .clickable(interactionSource = source, indication = null, enabled = enabled) {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onClick()
+                }
                 .padding(horizontal = 4.dp),
             contentAlignment = Alignment.Center,
         ) { Text(text, style = T.Body, color = if (enabled) Ink.TextMid else Ink.TextDim) }
@@ -340,8 +348,16 @@ private fun GroupRowBody(
     if (separator) Hairline(16.dp)
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
-    val base = Modifier.fillMaxWidth().background(if (pressed) Ink.Red.copy(alpha = 0.12f) else Ink.Black)
-    Column(if (onClick != null) base.clickable(interactionSource = source, indication = null, onClick = onClick) else base) {
+    val haptic = LocalHapticFeedback.current
+    // Pressed rows tint red briefly, fading in and out rather than snapping.
+    val tint by animateColorAsState(if (pressed) Ink.Red.copy(alpha = 0.18f) else Ink.Black, tween(if (pressed) 60 else 220), label = "row")
+    val base = Modifier.fillMaxWidth().background(tint)
+    Column(
+        if (onClick != null) base.clickable(interactionSource = source, indication = null) {
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            onClick()
+        } else base,
+    ) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,

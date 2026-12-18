@@ -20,7 +20,13 @@ and Claude can edit that same sheet to change your program.
 |---|---|---|
 | ![](docs/progression.png) | ![](docs/history.png) | ![](docs/settings.png) |
 
-- **Progression**: calendar of workouts and activities, week streak, weekly volume, and volume per workout over time.
+- **Progression**: calendar of workouts (red) and climbs (steel blue) with diary photos, week streak,
+  weekly volume, volume per workout, sets per muscle group, and climbing days per week and per gym.
+- **In the workout**: a big clock (tap to pause), last time's sets for every exercise, PR badges,
+  and a plate calculator for barbell lifts.
+- **Gyms by location**: save each gym once; the app picks the one you're in.
+- **Photos**: add one when finishing a workout or logging a climb; saved to Drive next to the sheet.
+- **Strava (optional)**: post finished workouts, and pull in ultimate, runs and climbs (see apps-script/SETUP.md).
 - **Updates itself**: checks GitHub for a newer build and installs it from Settings or the Today banner.
 - **Sharing**: see [docs/SHARING.md](docs/SHARING.md) for how friends get their own private copy.
 

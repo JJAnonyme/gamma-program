@@ -17,6 +17,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,7 +53,19 @@ fun TodayScreen(repo: Repository, state: AppState, onOpenWorkout: () -> Unit) {
     val today = LocalDate.now()
     val suggestion = Planner.suggest(today, data.schedule, data.sessions)
     var gym by remember(state.settings.lastGym) { mutableStateOf(state.settings.lastGym) }
-    var logging by remember { mutableStateOf(false) }
+    var logging by remember { mutableStateOf<String?>(null) } // sport to start the dialog on
+    var located by remember { mutableStateOf(false) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val preview = androidx.compose.ui.platform.LocalInspectionMode.current
+    // Pick the gym you're standing in (if location is allowed and the gym has a saved location).
+    LaunchedEffect(data.gyms.size) {
+        if (preview || data.gyms.none { it.lat != null }) return@LaunchedEffect
+        val here = trainer.app.Here.now(context) ?: return@LaunchedEffect
+        trainer.core.Geo.nearest(data.gyms, here.latitude, here.longitude) { it.forLifting }?.let {
+            gym = it.name
+            located = true
+        }
+    }
 
     fun start(workout: String) {
         repo.startSession(workout, gym)
@@ -91,17 +106,13 @@ fun TodayScreen(repo: Repository, state: AppState, onOpenWorkout: () -> Unit) {
                 Hero(kicker = suggestion.reason, title = if (suggestion.reason == "Rest day") "Rest day" else "All done", detail = suggestion.nextUp?.let { "Next up: $it" } ?: "Nothing left this week.", preview = null, button = null)
             }
 
-            if (data.gyms.isNotEmpty()) {
+            val liftGyms = data.gyms.filter { it.forLifting }
+            if (liftGyms.isNotEmpty()) {
                 SectionHeader("Gym")
-                FlowRow(Modifier.padding(horizontal = Margin), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    data.gyms.forEach { g ->
-                        val on = gym == g.name
-                        Pressable(
-                            { gym = if (on) "" else g.name }, Modifier.height(36.dp), shape = Pill,
-                            border = if (on) Ink.RedBright else Ink.RedFaint, borderWidth = if (on) 1.5.dp else 1.dp,
-                        ) { Text(g.name, style = T.Subhead.copy(fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal), color = if (on) Ink.Text else Ink.TextMid, modifier = Modifier.padding(horizontal = 16.dp)) }
-                    }
+                Box(Modifier.padding(horizontal = Margin)) {
+                    GymPills(liftGyms.map { it.name }, gym, { gym = if (gym == it) "" else it; located = false })
                 }
+                if (located) SectionFooter("Picked from your location")
             }
 
             SectionHeader("Other workouts")
@@ -118,17 +129,24 @@ fun TodayScreen(repo: Repository, state: AppState, onOpenWorkout: () -> Unit) {
         WeekGroup(state, today)
 
         SectionHeader("Activity")
-        Group { GroupRow("Log ultimate, climbing or cardio", chevron = true, onClick = { logging = true }) }
+        Group {
+            GroupRow("Log a climb", chevron = true, leading = { Dot(Ink.Blue) }, onClick = { logging = "climbing" })
+            GroupRow("Log ultimate or cardio", chevron = true, leading = { Dot(Ink.Red) }, onClick = { logging = "ultimate" })
+        }
 
         SyncFooter(repo, state)
     }
 
-    if (logging) {
+    logging?.let { first ->
         ActivityDialog(
-            onDismiss = { logging = false },
-            onSave = { sport, min, intensity, notes ->
-                repo.logActivity(today, sport, min, intensity, notes)
-                logging = false
+            firstSport = first,
+            climbGyms = data.gyms.filter { it.forClimbing }.map { it.name },
+            defaultClimbGym = state.settings.lastClimbGym,
+            onDismiss = { logging = null },
+            onSave = { sport, min, intensity, notes, g, photo ->
+                val id = repo.logActivity(today, sport, min, intensity, notes, g)
+                if (photo != null) repo.addPhoto("Activities", id, photo)
+                logging = null
             },
         )
     }
@@ -229,8 +247,31 @@ fun SyncFooter(repo: Repository, state: AppState) {
 }
 
 @Composable
-private fun ActivityDialog(onDismiss: () -> Unit, onSave: (String, Int?, String, String) -> Unit) {
-    var sport by remember { mutableStateOf("ultimate") }
+private fun Dot(c: androidx.compose.ui.graphics.Color) =
+    Box(Modifier.size(10.dp).background(c, androidx.compose.foundation.shape.CircleShape))
+
+@Composable
+private fun ActivityDialog(
+    firstSport: String,
+    climbGyms: List<String>,
+    defaultClimbGym: String,
+    onDismiss: () -> Unit,
+    onSave: (String, Int?, String, String, String, ByteArray?) -> Unit,
+) {
+    var sport by remember { mutableStateOf(firstSport) }
+    var climbGym by remember { mutableStateOf(defaultClimbGym.ifBlank { climbGyms.firstOrNull().orEmpty() }) }
+    var photo by remember { mutableStateOf<ByteArray?>(null) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    // Climbing: start on the climbing gym you're in, if location knows it.
+    LaunchedEffect(Unit) {
+        val gyms = (context.applicationContext as? trainer.app.TrainingApp)?.repo?.state?.value?.data?.gyms ?: return@LaunchedEffect
+        if (gyms.none { it.lat != null }) return@LaunchedEffect
+        val here = trainer.app.Here.now(context) ?: return@LaunchedEffect
+        trainer.core.Geo.nearest(gyms, here.latitude, here.longitude) { it.forClimbing }?.let { climbGym = it.name }
+    }
+    val pick = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) photo = runCatching { trainer.app.Photos.load(context, uri) }.getOrNull()
+    }
     var minutes by remember { mutableStateOf("") }
     var intensity by remember { mutableStateOf("moderate") }
     var notes by remember { mutableStateOf("") }
@@ -242,18 +283,22 @@ private fun ActivityDialog(onDismiss: () -> Unit, onSave: (String, Int?, String,
         }
     }
     BlackDialog(
-        title = "Log activity",
+        title = if (sport == "climbing") "Log a climb" else "Log activity",
         onDismiss = onDismiss,
         buttons = {
             PillButton("Cancel", onDismiss, Modifier.weight(1f), height = 46.dp)
-            PillButton("Save", { onSave(sport, minutes.toIntOrNull(), intensity, notes.trim()) }, Modifier.weight(1f), style = Btn.Primary, height = 46.dp)
+            PillButton("Save", { onSave(sport, minutes.toIntOrNull(), intensity, notes.trim(), if (sport == "climbing") climbGym else "", photo) }, Modifier.weight(1f), style = Btn.Primary, height = 46.dp)
         },
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Segmented(listOf("ultimate" to "Ultimate", "climbing" to "Climb", "conditioning" to "Cardio", "other" to "Other"), sport, { sport = it })
+            if (sport == "climbing" && climbGyms.isNotEmpty()) GymPills(climbGyms, climbGym, { climbGym = it }, climbing = true)
             Segmented(listOf("easy" to "Easy", "moderate" to "Moderate", "hard" to "Hard"), intensity, { intensity = it })
-            ValueReadout("Duration", minutes, "min", false, { askMinutes = true }, Modifier.fillMaxWidth())
+            ValueReadout("Duration (optional)", minutes, "min", false, { askMinutes = true }, Modifier.fillMaxWidth())
             Field(notes, { notes = it }, Modifier.fillMaxWidth(), label = "Notes")
+            PhotoPicker(photo, onPick = {
+                pick.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly))
+            }, onClear = { photo = null })
             Text("Logged for today.", style = T.Footnote, color = Ink.TextDim, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
         }
     }

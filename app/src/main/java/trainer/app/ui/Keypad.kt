@@ -135,6 +135,7 @@ fun SetEditor(
     repsUnit: String,
     onDismiss: () -> Unit,
     onDone: (Double?, Int?) -> Unit,
+    barbell: Boolean = false,
 ) {
     val w = remember { NumEntry(weight, decimals = true) }
     val r = remember { NumEntry(reps?.toDouble(), decimals = false) }
@@ -146,6 +147,7 @@ fun SetEditor(
             if (showWeight) ValueReadout("Weight", w.text, "lb", !onReps, { onReps = false }, Modifier.weight(1f))
             ValueReadout(if (repsUnit == "s") "Seconds" else "Reps", r.text, repsUnit, onReps, { onReps = true }, Modifier.weight(1f))
         }
+        if (barbell && !onReps) PlateView(w.value)
         Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val step = if (onReps) 1.0 else weightStep
@@ -162,5 +164,38 @@ fun SetEditor(
             }
             PillButton("Done", { onDone(w.value, r.value?.toInt()) }, Modifier.weight(1f), style = Btn.Primary, height = 52.dp)
         }
+    }
+}
+
+/**
+ * Plate calculator: one side of a 45 lb bar, drawn to scale (bigger plates are taller and wider),
+ * with the plate list underneath.
+ */
+@Composable
+fun PlateView(total: Double?) {
+    val (plates, left) = trainer.core.Plates.perSide(total ?: 0.0)
+    Column(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
+        androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(64.dp)) {
+            val cy = size.height / 2
+            val barH = 6.dp.toPx()
+            val startX = size.width * 0.22f
+            // Bar sleeve and collar.
+            drawRoundRect(Ink.TextDim, androidx.compose.ui.geometry.Offset(0f, cy - barH / 2), androidx.compose.ui.geometry.Size(size.width * 0.9f, barH), androidx.compose.ui.geometry.CornerRadius(barH / 2))
+            drawRoundRect(Ink.TextMid, androidx.compose.ui.geometry.Offset(startX - 8.dp.toPx(), cy - 9.dp.toPx()), androidx.compose.ui.geometry.Size(6.dp.toPx(), 18.dp.toPx()), androidx.compose.ui.geometry.CornerRadius(2.dp.toPx()))
+            var x = startX
+            for (p in plates) {
+                val h = size.height * (0.38f + 0.62f * (p / 45.0).toFloat().coerceIn(0f, 1f))
+                val wPx = (if (p >= 35) 18 else if (p >= 25) 15 else if (p >= 10) 11 else 8).dp.toPx()
+                val tl = androidx.compose.ui.geometry.Offset(x, cy - h / 2)
+                drawRoundRect(if (p >= 25) Ink.Red else Ink.RedFaint, tl, androidx.compose.ui.geometry.Size(wPx, h), androidx.compose.ui.geometry.CornerRadius(3.dp.toPx()))
+                drawRoundRect(Ink.RedBright, tl, androidx.compose.ui.geometry.Size(wPx, h), androidx.compose.ui.geometry.CornerRadius(3.dp.toPx()), style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
+                x += wPx + 2.dp.toPx()
+            }
+        }
+        val text = when {
+            total == null || total <= 45.0 -> "Empty bar (45 lb)"
+            else -> "Each side: " + plates.joinToString(" + ") { fmtNum(it) } + " lb" + (if (left > 0) "  (+${fmtNum(left)} lb can't be made)" else "")
+        }
+        Text(text, style = T.Footnote, color = Ink.TextMid, modifier = Modifier.padding(top = 2.dp))
     }
 }

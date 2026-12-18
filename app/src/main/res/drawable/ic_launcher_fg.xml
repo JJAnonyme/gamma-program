@@ -1,10 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Γ for Gamma Program: one rounded red stroke in a thin dark-red ring; its serif is steel blue, for climbing. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp" android:height="108dp"
-    android:viewportWidth="108" android:viewportHeight="108">
-    <path android:fillColor="#FFC8323A" android:pathData="M36,51h36v6h-36z" />
-    <path android:fillColor="#FFC8323A" android:pathData="M30,40h6v28h-6z" />
-    <path android:fillColor="#FFC8323A" android:pathData="M72,40h6v28h-6z" />
-    <path android:fillColor="#FFC8323A" android:pathData="M24,45h6v18h-6z" />
-    <path android:fillColor="#FFC8323A" android:pathData="M78,45h6v18h-6z" />
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:pathData="M54,23 A31,31 0 1,1 53.99,23 Z"
+        android:strokeColor="#FF9A2228"
+        android:strokeWidth="2" />
+    <path
+        android:pathData="M46,73 V37 H66"
+        android:strokeColor="#FFD0363E"
+        android:strokeWidth="6.4"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M66,37 V44"
+        android:strokeColor="#FF5B83AD"
+        android:strokeWidth="6.4"
+        android:strokeLineCap="round" />
 </vector>

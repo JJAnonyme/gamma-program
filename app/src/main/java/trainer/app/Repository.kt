@@ -36,11 +36,17 @@ data class Settings(
     val lastGym: String = "",
     /** Optional read-only GitHub token; only needed while the app's repository is private. */
     val githubToken: String = "",
+    val lastClimbGym: String = "",
+    /** Default for the "Post to Strava" switch when finishing a workout. */
+    val postToStrava: Boolean = true,
 ) {
     val connected get() = scriptUrl.isNotBlank() && token.isNotBlank()
 }
 
 data class SyncStatus(val running: Boolean = false, val lastOkAt: Long? = null, val error: String? = null)
+
+/** A photo waiting to go to Drive. [file] is the local copy, which also serves as the thumbnail. */
+data class PhotoJob(val tab: String, val key: String, val file: String)
 
 data class AppState(
     val data: TrainingData = TrainingData(),
@@ -51,6 +57,10 @@ data class AppState(
     /** A newer build waiting on GitHub, if the last check found one. Not saved. */
     val update: UpdateInfo? = null,
     val updateCheck: String? = null,
+    val photos: List<PhotoJob> = emptyList(),
+    val strava: StravaStatus? = null,
+    /** Bumped when a workout is finished, to play the celebration. Not saved. */
+    val celebrate: Long = 0L,
 )
 
 /**
@@ -59,6 +69,7 @@ data class AppState(
  */
 class Repository(context: Context) {
     private val file = File(context.filesDir, "state.json")
+    val photoDir = File(context.filesDir, "photos").apply { mkdirs() }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val saveLock = Mutex()
     private val syncLock = Mutex()
@@ -103,7 +114,8 @@ class Repository(context: Context) {
             update { it.copy(sync = it.sync.copy(running = true)) }
             val ops = _state.value.data.pending
             try {
-                val result = SheetClient(settings.scriptUrl.trim(), settings.token.trim()).sync(ops)
+                val client = SheetClient(settings.scriptUrl.trim(), settings.token.trim())
+                val result = client.sync(ops)
                 val done = result.applied + result.failed.keys
                 update { s ->
                     s.copy(
@@ -116,13 +128,52 @@ class Repository(context: Context) {
                             lastOkAt = System.currentTimeMillis(),
                             error = result.failed.values.firstOrNull()?.let { "Sheet rejected a change: $it" },
                         ),
+                        strava = result.strava,
                     )
                 }
+                uploadPhotos(client)
             } catch (e: Exception) {
                 update { it.copy(sync = it.sync.copy(running = false, error = e.message ?: e.javaClass.simpleName)) }
             }
         }
     }
+
+    /** Photos go after the rows they belong to exist in the sheet; failures stay queued for next time. */
+    private fun uploadPhotos(client: SheetClient) {
+        for (job in _state.value.photos) {
+            val f = File(job.file)
+            if (!f.exists()) { update { s -> s.copy(photos = s.photos - job) }; continue }
+            try {
+                client.uploadPhoto(job.tab, job.key, f.readBytes())
+                update { s -> s.copy(photos = s.photos - job) }
+            } catch (e: Exception) {
+                update { it.copy(sync = it.sync.copy(error = "Photo not uploaded yet: ${e.message}")) }
+                return
+            }
+        }
+    }
+
+    /** Local photo for a workout or activity, if one was added on this phone. */
+    fun photoFile(key: String): File? = File(photoDir, safeName(key) + ".jpg").takeIf { it.exists() }
+
+    fun addPhoto(tab: String, key: String, jpeg: ByteArray) {
+        val f = File(photoDir, safeName(key) + ".jpg")
+        f.writeBytes(jpeg)
+        update { s -> s.copy(photos = s.photos.filterNot { it.key == key && it.tab == tab } + PhotoJob(tab, key, f.path)) }
+        requestSync(0)
+    }
+
+    private fun safeName(k: String) = k.replace(Regex("[^A-Za-z0-9._-]"), "_")
+
+    // ---------------------------------------------------------------- gyms
+
+    fun saveGym(gym: trainer.core.Gym) = queue(Tabs.GYMS, Op.UPSERT, gym.toRow())
+
+    fun deleteGym(name: String) = queue(Tabs.GYMS, Op.DELETE, mapOf("gym" to name))
+
+    fun setPostToStrava(on: Boolean) = update { it.copy(settings = it.settings.copy(postToStrava = on)) }
+
+    fun setLastGym(name: String) = update { it.copy(settings = it.settings.copy(lastGym = name)) }
 
     // ---------------------------------------------------------------- settings
 
@@ -152,6 +203,8 @@ class Repository(context: Context) {
         )
     }
 
+    fun togglePause() = updateActive { it.togglePause(System.currentTimeMillis()) }
+
     fun updateActive(f: (ActiveSession) -> ActiveSession) {
         update { s -> s.copy(active = s.active?.let(f)) }
     }
@@ -167,19 +220,22 @@ class Repository(context: Context) {
         queue(Tabs.LOG, Op.DELETE, mapOf("session_id" to a.sessionId, "exercise" to exercise, "set" to setNumber.toString()))
     }
 
-    fun finishSession(climbing: String, notes: String) {
+    /** Returns the session id, so a photo picked in the finish dialog can be attached to it. */
+    fun finishSession(climbing: String, notes: String, climbGym: String = "", postToStrava: Boolean = false): String? {
         val s = _state.value
-        val a = s.active ?: return
+        val a = s.active ?: return null
         val status = a.status(s.data.logs)
         val end = LocalTime.now().format(hhmm)
-        update { it.copy(active = null) }
+        val minutes = (a.elapsedMs(System.currentTimeMillis()) / 60_000).toInt().takeIf { a.startedAtMs > 0 }
+        update { it.copy(active = null, celebrate = System.currentTimeMillis()) }
         queue(
             Tabs.SESSIONS, Op.UPSERT,
-            Session(a.sessionId, a.date, a.workout, status, a.gym, climbing, a.startTime, end, notes).toRow(),
+            Session(a.sessionId, a.date, a.workout, status, a.gym, climbing, a.startTime, end, notes, minutes, if (postToStrava) "yes" else "no").toRow(),
         )
         if (climbing == "before" || climbing == "after") {
-            logActivity(a.date, "climbing", null, "", "${climbing.replaceFirstChar { it.uppercase() }} workout ${a.workout}.")
+            logActivity(a.date, "climbing", null, "", "${climbing.replaceFirstChar { it.uppercase() }} workout ${a.workout}.", climbGym.ifBlank { a.gym })
         }
+        return a.sessionId
     }
 
     /** Throw the session away entirely (only offered when nothing worth keeping was logged). */
@@ -210,9 +266,11 @@ class Repository(context: Context) {
     private fun unlogSetOf(sessionId: String, exercise: String, set: Int) =
         queue(Tabs.LOG, Op.DELETE, mapOf("session_id" to sessionId, "exercise" to exercise, "set" to set.toString()))
 
-    fun logActivity(date: LocalDate, sport: String, minutes: Int?, intensity: String, notes: String) {
+    fun logActivity(date: LocalDate, sport: String, minutes: Int?, intensity: String, notes: String, gym: String = ""): String {
         val id = UUID.randomUUID().toString().take(8)
-        queue(Tabs.ACTIVITIES, Op.UPSERT, Activity(id, date, sport, minutes, intensity, notes, "manual").toRow())
+        queue(Tabs.ACTIVITIES, Op.UPSERT, Activity(id, date, sport, minutes, intensity, notes, "manual", gym = gym).toRow())
+        if (gym.isNotBlank()) update { it.copy(settings = it.settings.copy(lastClimbGym = if (sport == "climbing") gym else it.settings.lastClimbGym)) }
+        return id
     }
 
     // ---------------------------------------------------------------- persistence
@@ -220,8 +278,9 @@ class Repository(context: Context) {
     private fun write(s: AppState) {
         val o = JSONObject()
         o.put("version", 1)
-        o.put("settings", JSONObject().put("scriptUrl", s.settings.scriptUrl).put("token", s.settings.token).put("lastGym", s.settings.lastGym).put("githubToken", s.settings.githubToken))
+        o.put("settings", JSONObject().put("scriptUrl", s.settings.scriptUrl).put("token", s.settings.token).put("lastGym", s.settings.lastGym).put("githubToken", s.settings.githubToken).put("lastClimbGym", s.settings.lastClimbGym).put("postToStrava", s.settings.postToStrava))
         o.put("nextOpId", s.nextOpId)
+        o.put("photos", JSONArray(s.photos.map { JSONObject().put("tab", it.tab).put("key", it.key).put("file", it.file) }))
         o.put("tables", JSONObject().also { t -> s.data.tables.forEach { (name, rows) -> t.put(name, JSONArray(rows.map { JSONObject(it) })) } })
         o.put("pending", JSONArray(s.data.pending.map { JSONObject().put("id", it.id).put("tab", it.tab).put("kind", it.kind).put("row", JSONObject(it.row)) }))
         s.active?.let { a ->
@@ -229,6 +288,7 @@ class Repository(context: Context) {
                 "active",
                 JSONObject().put("sessionId", a.sessionId).put("date", a.date.toString()).put("workout", a.workout)
                     .put("gym", a.gym).put("startTime", a.startTime)
+                    .put("startedAtMs", a.startedAtMs).put("pausedAtMs", a.pausedAtMs ?: JSONObject.NULL).put("pausedMs", a.pausedMs)
                     .put("items", JSONArray(a.items.map { i ->
                         JSONObject().put("exercise", i.exercise).put("sets", i.sets)
                             .put("repMin", i.repMin ?: JSONObject.NULL).put("repMax", i.repMax ?: JSONObject.NULL)
@@ -258,13 +318,20 @@ class Repository(context: Context) {
                         SessionItem(i.getString("exercise"), i.getInt("sets"), i.optIntOrNull("repMin"), i.optIntOrNull("repMax"), i.optIntOrNull("restSec"), i.optString("notes"))
                     }
                 }
-                ActiveSession(a.getString("sessionId"), LocalDate.parse(a.getString("date")), a.getString("workout"), a.optString("gym"), a.optString("startTime"), items)
+                ActiveSession(
+                    a.getString("sessionId"), LocalDate.parse(a.getString("date")), a.getString("workout"), a.optString("gym"), a.optString("startTime"), items,
+                    startedAtMs = a.optLong("startedAtMs", 0L), pausedAtMs = if (a.isNull("pausedAtMs") || !a.has("pausedAtMs")) null else a.getLong("pausedAtMs"),
+                    pausedMs = a.optLong("pausedMs", 0L),
+                )
             }
             AppState(
                 data = TrainingData(tables, pending),
                 active = active,
-                settings = Settings(st.optString("scriptUrl"), st.optString("token"), st.optString("lastGym"), st.optString("githubToken")),
+                settings = Settings(st.optString("scriptUrl"), st.optString("token"), st.optString("lastGym"), st.optString("githubToken"), st.optString("lastClimbGym"), st.optBoolean("postToStrava", true)),
                 nextOpId = o.optLong("nextOpId", (pending.maxOfOrNull { it.id } ?: 0) + 1),
+                photos = o.optJSONArray("photos")?.let { a ->
+                    (0 until a.length()).map { a.getJSONObject(it) }.map { PhotoJob(it.getString("tab"), it.getString("key"), it.getString("file")) }
+                } ?: emptyList(),
             )
         } catch (e: Exception) {
             // Keep the broken file for inspection rather than overwriting it silently.

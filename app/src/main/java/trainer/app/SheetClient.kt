@@ -11,7 +11,11 @@ data class SyncResult(
     val applied: Set<Long>,
     val failed: Map<Long, String>,
     val tables: Map<String, List<List<String>>>,
+    val strava: StravaStatus? = null,
 )
+
+/** Reported by the sheet's script; the Strava keys themselves stay in the script. */
+data class StravaStatus(val connected: Boolean, val configured: Boolean, val athlete: String, val error: String?)
 
 /**
  * Talks to the Apps Script web app bound to the sheet (apps-script/Code.gs).
@@ -44,7 +48,18 @@ class SheetClient(private val url: String, private val token: String) {
                 (0 until row.length()).map { c -> row.optString(c, "") }
             }
         }
-        return SyncResult(applied, failed, tables)
+        val strava = json.optJSONObject("strava")?.let {
+            StravaStatus(it.optBoolean("connected"), it.optBoolean("configured", it.optBoolean("connected")), it.optString("athlete"), it.optString("error").ifBlank { null })
+        }
+        return SyncResult(applied, failed, tables, strava)
+    }
+
+    /** Sends one photo; the script saves it to Drive and links it in the row's photo column. */
+    fun uploadPhoto(tab: String, key: String, jpeg: ByteArray) {
+        val body = JSONObject().put("action", "photo").put("token", token).put("tab", tab).put("key", key)
+            .put("mime", "image/jpeg").put("base64", android.util.Base64.encodeToString(jpeg, android.util.Base64.NO_WRAP))
+        val json = JSONObject(post(body.toString()))
+        if (!json.optBoolean("ok")) throw SyncException(json.optString("error", "Photo upload failed."))
     }
 
     /**

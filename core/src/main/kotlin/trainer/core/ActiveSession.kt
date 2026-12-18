@@ -23,7 +23,19 @@ data class ActiveSession(
     val gym: String,
     val startTime: String,
     val items: List<SessionItem>,
+    /** Workout clock, in wall-clock millis. Paused time is left out of the workout's length. */
+    val startedAtMs: Long = 0L,
+    val pausedAtMs: Long? = null,
+    val pausedMs: Long = 0L,
 ) {
+    val paused get() = pausedAtMs != null
+
+    fun elapsedMs(now: Long): Long = if (startedAtMs <= 0L) 0L else ((pausedAtMs ?: now) - startedAtMs - pausedMs).coerceAtLeast(0L)
+
+    fun togglePause(now: Long): ActiveSession =
+        if (pausedAtMs == null) copy(pausedAtMs = now)
+        else copy(pausedAtMs = null, pausedMs = pausedMs + (now - pausedAtMs).coerceAtLeast(0L))
+
     fun replaceItem(index: Int, item: SessionItem) = copy(items = items.toMutableList().also { it[index] = item })
     fun removeItem(index: Int) = copy(items = items.toMutableList().also { it.removeAt(index) })
     fun addItem(item: SessionItem) = copy(items = items + item)
@@ -50,10 +62,11 @@ data class ActiveSession(
             date: LocalDate,
             gym: String,
             startTime: String,
+            nowMs: Long = System.currentTimeMillis(),
         ): ActiveSession {
             val rows = Planner.workoutRows(data.program, workout, date)
             val items = rows.map { SessionItem(it.exercise, it.sets, it.repMin, it.repMax, it.restSec, it.notes) }
-            return ActiveSession(Planner.newSessionId(date, data.sessions), date, workout, gym, startTime, items)
+            return ActiveSession(Planner.newSessionId(date, data.sessions), date, workout, gym, startTime, items, startedAtMs = nowMs)
         }
 
         /** A new item for an exercise not in the program: 3 sets, reps from history or 8-12. */

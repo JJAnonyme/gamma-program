@@ -3,6 +3,7 @@ package trainer.app
 import app.cash.paparazzi.DeviceConfig
 import app.cash.paparazzi.Paparazzi
 import org.junit.Rule
+import androidx.compose.foundation.background
 import org.junit.Test
 import trainer.app.ui.SetEditor
 import trainer.app.ui.TodayScreen
@@ -38,44 +39,64 @@ class ScreensTest {
                 listOf("C", 1, "Goblet squat", 3, 6, 10, "", "main", ""),
                 listOf("*", 0, "Wall slide", 1, 10, 10, "", "warmup", ""),
             ),
-            Tabs.EXERCISES to g(listOf("name", "load_type", "default_rest_sec", "increment_lb", "cues"), listOf("DB RDL", "weight", 120, 5, "Hinge from the hips, flat back."), listOf("Calf raise (1-leg)", "weight", 60, 5, "Drive through the big toe.")),
+            Tabs.EXERCISES to g(listOf("name", "load_type", "default_rest_sec", "increment_lb", "cues", "muscle_group", "equipment"), listOf("DB RDL", "weight", 120, 5, "Hinge from the hips, flat back.", "Hamstrings / Glutes", "Dumbbells"), listOf("Calf raise (1-leg)", "weight", 60, 5, "Drive through the big toe.", "Calves", "Dumbbell"), listOf("Close-grip bench", "weight", 120, 5, "", "Chest / Triceps", "Barbell, bench"), listOf("Bulgarian split squat", "weight", 90, 5, "", "Quads / Glutes", "Dumbbells")),
             Tabs.SESSIONS to g(listOf("session_id", "date", "workout", "status"), listOf("2026-12-09-1", "2026-12-09", "B", "done"), listOf("2026-12-16-1", "2026-12-16", "A", "done")),
             Tabs.LOG to g(
                 listOf("session_id", "date", "exercise", "set", "weight_lb", "reps"),
                 listOf("2026-12-09-1", "2026-12-09", "DB RDL", 1, 35, 12), listOf("2026-12-09-1", "2026-12-09", "DB RDL", 2, 35, 12), listOf("2026-12-09-1", "2026-12-09", "DB RDL", 3, 35, 12),
                 listOf("2026-12-09-1", "2026-12-09", "Bulgarian split squat", 1, 50, 8), listOf("2026-12-09-1", "2026-12-09", "Bulgarian split squat", 2, 50, 8),
             ),
-            Tabs.GYMS to g(listOf("gym", "type"), listOf("Home gym", "commercial"), listOf("Boulder spot", "climbing")),
+            Tabs.GYMS to g(listOf("gym", "type"), listOf("Home gym", "gym"), listOf("Boulder spot", "climbing"), listOf("Big wall", "both")),
         ),
     )
 
     @Test
     fun today() {
         val repo = Repository(paparazzi.context)
-        paparazzi.snapshot { TrainingTheme { TodayScreen(repo, AppState(data = data, settings = Settings("x", "y", "Home gym")), onOpenWorkout = {}) } }
+        paparazzi.snapshot { Themed { TodayScreen(repo, AppState(data = data, settings = Settings("x", "y", "Home gym")), onOpenWorkout = {}) } }
     }
 
     @Test
     fun workout() {
         val repo = Repository(paparazzi.context)
-        val active = ActiveSession.start(data, "B", LocalDate.parse("2026-12-18"), "Home gym", "18:02")
+        val active = ActiveSession.start(data, "B", LocalDate.parse("2026-12-18"), "Home gym", "18:02", nowMs = System.currentTimeMillis() - 23 * 60_000L - 41_000L)
         val withSets = data.withOp(Op(1, Tabs.LOG, Op.UPSERT, SetLog(active.sessionId, active.date, "DB RDL", 1, 40.0, 7).toRow()))
             .withOp(Op(2, Tabs.LOG, Op.UPSERT, SetLog(active.sessionId, active.date, "DB RDL", 2, 40.0, 6).toRow()))
         RestTimer.start(paparazzi.context, 0, "") // no-op; bar hidden
-        paparazzi.snapshot { TrainingTheme { WorkoutScreen(repo, AppState(data = withSets, active = active), onLeave = {}) } }
+        paparazzi.snapshot { Themed { WorkoutScreen(repo, AppState(data = withSets, active = active), onLeave = {}) } }
     }
 
     @Test
     fun history() {
         val d = data.withOp(Op(9, Tabs.ACTIVITIES, Op.UPSERT, trainer.core.Activity("a1", LocalDate.parse("2026-12-10"), "ultimate", 90, "hard", "League game", "manual").toRow()))
-        paparazzi.snapshot { TrainingTheme { HistoryScreen(null, AppState(data = d)) } }
+        paparazzi.snapshot { Themed { HistoryScreen(null, AppState(data = d)) } }
     }
 
     @Test
     fun settings() {
         paparazzi.snapshot {
-            TrainingTheme {
+            Themed {
                 SettingsScreen(null, AppState(data = data, settings = Settings("https://script.google.com/macros/s/abc/exec", "y", "Home gym"), updateCheck = "You have the newest version."))
+            }
+        }
+    }
+
+    @Test
+    fun plates() {
+        paparazzi.snapshot {
+            Themed {
+                SetEditor("Close-grip bench · Set 1", 135.0, 6, false, 5.0, true, "reps", {}, { _, _ -> }, barbell = true)
+            }
+        }
+    }
+
+    @Test
+    fun celebration() {
+        paparazzi.snapshot {
+            Themed {
+                androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.background(trainer.app.ui.Ink.Black)) {
+                    trainer.app.ui.Celebration(trigger = 42L, frozenAt = 0.38f)
+                }
             }
         }
     }
@@ -83,7 +104,7 @@ class ScreensTest {
     @Test
     fun keypad() {
         paparazzi.snapshot {
-            TrainingTheme {
+            Themed {
                 SetEditor("DB RDL · set 3", 40.0, 6, false, 5.0, true, "reps", {}, { _, _ -> })
             }
         }
@@ -93,10 +114,18 @@ class ScreensTest {
 /** The Progression tab is long; render it on a tall screen so the preview shows all of it. */
 class ProgressionPreviewTest {
     @get:Rule
-    val paparazzi = Paparazzi(deviceConfig = DeviceConfig.PIXEL_6.copy(screenHeight = 3600), theme = "android:Theme.Material.NoActionBar")
+    val paparazzi = Paparazzi(deviceConfig = DeviceConfig.PIXEL_6.copy(screenHeight = 5600), theme = "android:Theme.Material.NoActionBar")
 
     private val data = TrainingData(
-        mapOf(Tabs.SCHEDULE to tableToRows(listOf(listOf("day", "activity", "workout", "optional"), listOf("Tue", "lift", "A", "no"), listOf("Fri", "lift", "B", "no"), listOf("Sun", "lift", "C", "no")))),
+        mapOf(
+            Tabs.SCHEDULE to tableToRows(listOf(listOf("day", "activity", "workout", "optional"), listOf("Tue", "lift", "A", "no"), listOf("Fri", "lift", "B", "no"), listOf("Sun", "lift", "C", "no"))),
+            Tabs.EXERCISES to tableToRows(
+                listOf(listOf("name", "muscle_group")) + listOf(
+                    "Bench" to "Chest / Triceps", "Row" to "Mid back / Lats", "RDL" to "Hamstrings / Glutes", "Squat" to "Quads / Glutes",
+                    "Raise" to "Side delts", "Curl" to "Biceps", "Calf" to "Calves", "Plank" to "Core", "Fly" to "Rear delts / Upper back",
+                ).map { listOf(it.first, it.second) },
+            ),
+        ),
     )
 
     @Test
@@ -113,11 +142,35 @@ class ProgressionPreviewTest {
                 if (date.isAfter(LocalDate.parse("2026-12-17"))) return@forEachIndexed
                 val sid = "$date-1"
                 d = d.withOp(Op(id++, Tabs.SESSIONS, Op.UPSERT, trainer.core.Session(sid, date, name, "done").toRow()))
-                for (s in 1..9) d = d.withOp(Op(id++, Tabs.LOG, Op.UPSERT, SetLog(sid, date, "Ex$s", 1, 40.0 + w * 2 + s * 5, 8).toRow()))
+                for (s in 1..9) d = d.withOp(Op(id++, Tabs.LOG, Op.UPSERT, SetLog(sid, date, listOf("Bench", "Row", "RDL", "Squat", "Raise", "Curl", "Calf", "Plank", "Fly")[s - 1], 1, 40.0 + w * 2 + s * 5, 8).toRow()))
             }
             val thu = start.plusWeeks(w.toLong()).plusDays(3)
             if (!thu.isAfter(LocalDate.parse("2026-12-17"))) d = d.withOp(Op(id++, Tabs.ACTIVITIES, Op.UPSERT, trainer.core.Activity("u$w", thu, "ultimate", 90).toRow()))
+            for ((k, off) in listOf(0 to 1, 1 to 4, 2 to 6)) {
+                if ((w + k) % 4 == 3) continue
+                val day = start.plusWeeks(w.toLong()).plusDays(off.toLong())
+                if (day.isAfter(LocalDate.parse("2026-12-17"))) continue
+                d = d.withOp(Op(id++, Tabs.ACTIVITIES, Op.UPSERT, trainer.core.Activity("c$w$k", day, "climbing", null, gym = listOf("Boulder spot", "Big wall", "Crux")[(w + k) % 3]).toRow()))
+            }
         }
-        paparazzi.snapshot { TrainingTheme { ProgressionScreen(AppState(data = d), today = LocalDate.parse("2026-12-17")) } }
+        paparazzi.snapshot { Themed { ProgressionScreen(AppState(data = d), today = LocalDate.parse("2026-12-17")) } }
+    }
+}
+
+/** Theme plus a do-nothing photo picker registry, which previews don't have. */
+@androidx.compose.runtime.Composable
+fun Themed(content: @androidx.compose.runtime.Composable () -> Unit) {
+    val owner = object : androidx.activity.result.ActivityResultRegistryOwner {
+        override val activityResultRegistry = object : androidx.activity.result.ActivityResultRegistry() {
+            override fun <I, O> onLaunch(
+                requestCode: Int,
+                contract: androidx.activity.result.contract.ActivityResultContract<I, O>,
+                input: I,
+                options: androidx.core.app.ActivityOptionsCompat?,
+            ) {}
+        }
+    }
+    androidx.compose.runtime.CompositionLocalProvider(androidx.activity.compose.LocalActivityResultRegistryOwner provides owner) {
+        TrainingTheme(content)
     }
 }

@@ -28,6 +28,9 @@ import trainer.app.AppState
 import trainer.app.Repository
 import trainer.app.RestTimer
 import trainer.app.Updater
+import kotlinx.coroutines.launch
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
 
 @SuppressLint("BatteryLife")
 @Composable
@@ -58,6 +61,34 @@ fun SettingsScreen(repo: Repository?, state: AppState) {
         }
         SectionFooter("From the sheet's Apps Script (see SETUP.md). Everything is saved on this phone first and synced when online.")
         if (repo != null) SyncFooter(repo, state)
+
+        // ---------------------------------------------------------------- gyms
+        GymsSection(repo, state)
+
+        // ---------------------------------------------------------------- strava
+        SectionHeader("Strava")
+        Group {
+            val st = state.strava
+            when {
+                st?.connected == true -> {
+                    GroupRow("Connected", st.athlete.ifBlank { null }, value = "✓")
+                    GroupRow("Post workouts by default", value = if (state.settings.postToStrava) "On" else "Off", onClick = { repo?.setPostToStrava(!state.settings.postToStrava) })
+                }
+                else -> GroupRow(
+                    "Connect Strava", if (st?.configured == true) "Opens Strava to sign in" else "First add your Strava app keys to the sheet's script (SETUP.md)",
+                    chevron = true,
+                    onClick = {
+                        if (state.settings.connected) context.startActivity(
+                            Intent(Intent.ACTION_VIEW, Uri.parse(state.settings.scriptUrl.trim() + "?action=strava&token=" + Uri.encode(state.settings.token.trim()))),
+                        )
+                    },
+                )
+            }
+        }
+        SectionFooter(
+            state.strava?.error?.let { "Strava: $it" }
+                ?: "Posting is optional: the finish screen has a switch for each workout. Posted workouts include your sets in the description. Strava activities (ultimate, runs, climbs) appear here within the hour. Name ultimate sessions with \"ultimate\" or \"frisbee\" so they're recognised.",
+        )
 
         // ---------------------------------------------------------------- timer
         SectionHeader("Rest timer")
@@ -109,5 +140,105 @@ fun SettingsScreen(repo: Repository?, state: AppState) {
             }
         }
         SectionFooter("Only needed while the app's GitHub repository is private: a fine-grained token with read-only access to gamma-program.")
+    }
+}
+
+@Composable
+private fun GymsSection(repo: Repository?, state: AppState) {
+    val context = LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var editing by remember { mutableStateOf<trainer.core.Gym?>(null) }
+    var finding by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf<String?>(null) }
+
+    fun locateThen(f: (android.location.Location) -> Unit) {
+        finding = true
+        message = null
+        scope.launch {
+            val here = trainer.app.Here.now(context)
+            finding = false
+            if (here == null) message = "Couldn't get your location. Is location turned on?" else f(here)
+        }
+    }
+    var after by remember { mutableStateOf<((android.location.Location) -> Unit)?>(null) }
+    val ask = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()) { granted ->
+        val f = after
+        after = null
+        if (granted.values.any { it } && f != null) locateThen(f) else if (f != null) message = "Location wasn't allowed, so gyms can't be detected."
+    }
+    fun withLocation(f: (android.location.Location) -> Unit) {
+        if (trainer.app.Here.allowed(context)) locateThen(f)
+        else {
+            after = f
+            ask.launch(arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION))
+        }
+    }
+
+    SectionHeader("Gyms")
+    Group {
+        state.data.gyms.forEach { g ->
+            GroupRow(
+                g.name,
+                listOf(
+                    when (g.type) { "climbing" -> "Climbing"; "both" -> "Climbing + weights"; else -> "Weights" },
+                    if (g.lat != null) "location saved" else "no location",
+                ).joinToString(" · "),
+                leading = { Box(Modifier.size(10.dp).background(if (g.forClimbing) Ink.Blue else Ink.Red, androidx.compose.foundation.shape.CircleShape)) },
+                chevron = true,
+                onClick = { editing = g },
+            )
+        }
+        GroupRow(
+            if (finding) "Finding you…" else "Add this location as a gym",
+            titleColor = Ink.RedBright,
+            onClick = if (finding) null else ({ withLocation { here -> editing = trainer.core.Gym("", "gym", lat = here.latitude, lng = here.longitude) } }),
+        )
+    }
+    SectionFooter(message ?: "Add each gym once while you're there. The app then picks it for you when you start a workout or log a climb.")
+
+    editing?.let { g ->
+        GymDialog(
+            gym = g,
+            isNew = state.data.gyms.none { it.name == g.name },
+            onDismiss = { editing = null },
+            onSave = { updated ->
+                if (updated.name != g.name && g.name.isNotBlank()) repo?.deleteGym(g.name)
+                repo?.saveGym(updated)
+                editing = null
+            },
+            onDelete = { repo?.deleteGym(g.name); editing = null },
+            onUpdateLocation = { withLocation { here -> editing = g.copy(lat = here.latitude, lng = here.longitude) } },
+        )
+    }
+}
+
+@Composable
+private fun GymDialog(
+    gym: trainer.core.Gym,
+    isNew: Boolean,
+    onDismiss: () -> Unit,
+    onSave: (trainer.core.Gym) -> Unit,
+    onDelete: () -> Unit,
+    onUpdateLocation: () -> Unit,
+) {
+    var name by remember(gym) { mutableStateOf(gym.name) }
+    var type by remember(gym) { mutableStateOf(gym.type) }
+    BlackDialog(
+        title = if (isNew) "New gym" else gym.name,
+        onDismiss = onDismiss,
+        buttons = {
+            if (!isNew) PillButton("Delete", onDelete, Modifier.weight(1f), height = 46.dp)
+            PillButton("Save", { if (name.isNotBlank()) onSave(gym.copy(name = name.trim(), type = type)) }, Modifier.weight(1f), style = Btn.Primary, height = 46.dp, enabled = name.isNotBlank())
+        },
+    ) {
+        Column(verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)) {
+            Field(name, { name = it }, Modifier.fillMaxWidth(), label = "Name")
+            Segmented(listOf("gym" to "Weights", "climbing" to "Climbing", "both" to "Both"), type, { type = it })
+            androidx.compose.material3.Text(
+                if (gym.lat != null) "Location saved." else "No location yet.",
+                style = T.Footnote, color = Ink.TextDim,
+            )
+            if (!isNew) PillButton("Use my current location", onUpdateLocation, Modifier.fillMaxWidth(), height = 44.dp)
+        }
     }
 }

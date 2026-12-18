@@ -17,6 +17,7 @@ object Keys {
         Tabs.SESSIONS to listOf("session_id"),
         Tabs.LOG to listOf("session_id", "exercise", "set"),
         Tabs.ACTIVITIES to listOf("id"),
+        Tabs.GYMS to listOf("gym"),
     )
 
     fun of(tab: String, row: Row): String? {

@@ -34,6 +34,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import trainer.app.ui.HistoryScreen
@@ -78,45 +89,79 @@ class MainActivity : ComponentActivity() {
                 var tab by rememberSaveable { mutableStateOf("today") }
                 var inWorkout by rememberSaveable { mutableStateOf(state.active != null) }
 
-                if (inWorkout && state.active != null) {
-                    WorkoutScreen(repo, state, onLeave = { inWorkout = false })
-                } else {
-                    Scaffold(
-                        containerColor = Ink.Black,
-                        bottomBar = {
-                            Column {
-                                Box(Modifier.fillMaxWidth().height(1.dp).background(Ink.RedFaint))
-                                NavigationBar(containerColor = Ink.Black, tonalElevation = 0.dp) {
-                                    val colors = NavigationBarItemDefaults.colors(
-                                        selectedIconColor = Ink.Text, selectedTextColor = Ink.Text,
-                                        unselectedIconColor = Ink.TextDim, unselectedTextColor = Ink.TextDim,
-                                        indicatorColor = Ink.Black,
-                                    )
-                                    NavigationBarItem(selected = tab == "today", onClick = { tab = "today" }, icon = { Icon(Icons.Default.Home, null) }, label = { Text("Today") }, colors = colors)
-                                    NavigationBarItem(selected = tab == "history", onClick = { tab = "history" }, icon = { Icon(Icons.Default.DateRange, null) }, label = { Text("History") }, colors = colors)
-                                    NavigationBarItem(selected = tab == "progress", onClick = { tab = "progress" }, icon = { Icon(trainer.app.ui.ChartIcon, null) }, label = { Text("Progression") }, colors = colors)
-                                    NavigationBarItem(selected = tab == "settings", onClick = { tab = "settings" }, icon = { Icon(Icons.Default.Settings, null) }, label = { Text("Settings") }, colors = colors)
-                                }
-                            }
+                val tabs = listOf("today", "history", "progress", "settings")
+                val showWorkout = inWorkout && state.active != null
+                Box(Modifier.fillMaxSize().background(Ink.Black)) {
+                    // The workout slides up over the tabs and back down when you leave it.
+                    AnimatedContent(
+                        targetState = showWorkout,
+                        transitionSpec = {
+                            if (targetState) (slideInVertically(tween(260)) { it / 10 } + fadeIn(tween(200))) togetherWith fadeOut(tween(120))
+                            else fadeIn(tween(200)) togetherWith (slideOutVertically(tween(220)) { it / 10 } + fadeOut(tween(160)))
                         },
-                    ) { pad ->
-                        Box(Modifier.fillMaxSize().padding(pad)) {
-                            when (tab) {
-                                "history" -> HistoryScreen(repo, state)
-                                "settings" -> SettingsScreen(repo, state)
-                                "progress" -> ProgressionScreen(state)
-                                else -> TodayScreen(repo, state, onOpenWorkout = { inWorkout = true })
-                            }
-                            // A rest still running after leaving the workout stays visible and can be skipped.
-                            val rest by RestTimer.state.collectAsStateWithLifecycle()
-                            rest?.let { r ->
-                                RestBar(
-                                    r.endsAt, r.totalSec, r.label, Modifier.align(Alignment.BottomCenter), insetForNavBar = false,
-                                    onOpen = if (state.active != null) ({ inWorkout = true }) else null,
-                                )
+                        label = "workout",
+                    ) { workout ->
+                        if (workout) {
+                            WorkoutScreen(repo, state, onLeave = { inWorkout = false })
+                        } else {
+                            Scaffold(
+                                containerColor = Ink.Black,
+                                bottomBar = {
+                                    Column {
+                                        Box(Modifier.fillMaxWidth().height(1.dp).background(Ink.RedFaint))
+                                        NavigationBar(containerColor = Ink.Black, tonalElevation = 0.dp) {
+                                            val colors = NavigationBarItemDefaults.colors(
+                                                selectedIconColor = Ink.Text, selectedTextColor = Ink.Text,
+                                                unselectedIconColor = Ink.TextDim, unselectedTextColor = Ink.TextDim,
+                                                indicatorColor = Ink.Red.copy(alpha = 0.35f),
+                                            )
+                                            val haptic = LocalHapticFeedback.current
+                                            fun go(t: String) { if (t != tab) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); tab = t }
+                                            NavigationBarItem(selected = tab == "today", onClick = { go("today") }, icon = { Icon(Icons.Default.Home, null) }, label = { Text("Today") }, colors = colors)
+                                            NavigationBarItem(selected = tab == "history", onClick = { go("history") }, icon = { Icon(Icons.Default.DateRange, null) }, label = { Text("History") }, colors = colors)
+                                            NavigationBarItem(selected = tab == "progress", onClick = { go("progress") }, icon = { Icon(trainer.app.ui.ChartIcon, null) }, label = { Text("Progression") }, colors = colors)
+                                            NavigationBarItem(selected = tab == "settings", onClick = { go("settings") }, icon = { Icon(Icons.Default.Settings, null) }, label = { Text("Settings") }, colors = colors)
+                                        }
+                                    }
+                                },
+                            ) { pad ->
+                                Box(Modifier.fillMaxSize().padding(pad)) {
+                                    // Quick fade with a small sideways nudge in the direction you moved.
+                                    AnimatedContent(
+                                        targetState = tab,
+                                        transitionSpec = {
+                                            val dir = if (tabs.indexOf(targetState) > tabs.indexOf(initialState)) 1 else -1
+                                            (fadeIn(tween(180, delayMillis = 40)) + slideInHorizontally(tween(220)) { dir * it / 14 }) togetherWith
+                                                (fadeOut(tween(100)) + slideOutHorizontally(tween(180)) { -dir * it / 20 })
+                                        },
+                                        label = "tabs",
+                                    ) { t ->
+                                        when (t) {
+                                            "history" -> HistoryScreen(repo, state)
+                                            "settings" -> SettingsScreen(repo, state)
+                                            "progress" -> ProgressionScreen(state, photoOf = { repo.photoFile(it) })
+                                            else -> TodayScreen(repo, state, onOpenWorkout = { inWorkout = true })
+                                        }
+                                    }
+                                    // A rest still running after leaving the workout stays visible and can be skipped.
+                                    val rest by RestTimer.state.collectAsStateWithLifecycle()
+                                    androidx.compose.animation.AnimatedVisibility(
+                                        visible = rest != null,
+                                        modifier = Modifier.align(Alignment.BottomCenter),
+                                        enter = slideInVertically(tween(220)) { it / 2 } + fadeIn(tween(180)),
+                                        exit = slideOutVertically(tween(180)) { it / 2 } + fadeOut(tween(140)),
+                                    ) {
+                                        val r = rest ?: return@AnimatedVisibility
+                                        RestBar(
+                                            r.endsAt, r.totalSec, r.label, Modifier, insetForNavBar = false,
+                                            onOpen = if (state.active != null) ({ inWorkout = true }) else null,
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
+                    trainer.app.ui.Celebration(state.celebrate)
                 }
             }
         }

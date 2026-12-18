@@ -46,7 +46,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import trainer.app.AppState
+import trainer.core.Climbing
+import androidx.compose.ui.graphics.asImageBitmap
 import trainer.core.DayMark
+import trainer.core.Muscles
 import trainer.core.Planner
 import trainer.core.Progress
 import java.time.DayOfWeek
@@ -65,7 +68,7 @@ private fun pct(p: Int?) = when {
 }
 
 @Composable
-fun ProgressionScreen(state: AppState, today: LocalDate = LocalDate.now()) {
+fun ProgressionScreen(state: AppState, today: LocalDate = LocalDate.now(), photoOf: (String) -> java.io.File? = { null }) {
     val data = state.data
     val sessions = data.sessions
     val thisWeek = sessions.count { Planner.weekStart(it.date) == Planner.weekStart(today) }
@@ -83,7 +86,7 @@ fun ProgressionScreen(state: AppState, today: LocalDate = LocalDate.now()) {
         }
 
         SectionHeader("Consistency")
-        CalendarCard(state, today)
+        CalendarCard(state, today, photoOf)
 
         SectionHeader("Weekly volume")
         WeeklyVolumeCard(state, today)
@@ -91,12 +94,18 @@ fun ProgressionScreen(state: AppState, today: LocalDate = LocalDate.now()) {
         SectionHeader("Volume by workout")
         WorkoutTrendCard(state)
         SectionFooter("Volume is weight × reps for every logged set. Bodyweight sets aren't counted.")
+
+        SectionHeader("Muscles")
+        MusclesCard(state, today)
+
+        SectionHeader("Climbing")
+        ClimbingCard(state, today)
     }
 }
 
 @Composable
-private fun StatTile(value: String, label: String, modifier: Modifier) {
-    Column(modifier.border(1.dp, Ink.RedFaint, Rounded).padding(horizontal = 14.dp, vertical = 12.dp)) {
+private fun StatTile(value: String, label: String, modifier: Modifier, accent: androidx.compose.ui.graphics.Color = Ink.RedFaint) {
+    Column(modifier.border(1.dp, accent, Rounded).padding(horizontal = 14.dp, vertical = 12.dp)) {
         Text(value, style = T.Title2.copy(fontWeight = FontWeight.SemiBold), color = Ink.Text, maxLines = 1)
         Text(label, style = T.Footnote, color = Ink.TextDim, maxLines = 1)
     }
@@ -110,10 +119,21 @@ private fun Card(content: @Composable () -> Unit) {
 // ------------------------------------------------------------------ calendar
 
 @Composable
-private fun CalendarCard(state: AppState, today: LocalDate) {
+private fun CalendarCard(state: AppState, today: LocalDate, photoOf: (String) -> java.io.File?) {
+    // Diary photos: the first photo of each day, from its workouts and activities.
+    val keysByDay = remember(state.data) {
+        (state.data.sessions.map { it.date to it.id } + state.data.activities.map { it.date to it.id }).groupBy({ it.first }, { it.second })
+    }
+    fun photoFile(d: LocalDate) = keysByDay[d]?.firstNotNullOfOrNull { photoOf(it) }
     var month by remember { mutableStateOf(YearMonth.from(today)) }
     var picked by remember { mutableStateOf<LocalDate?>(null) }
-    val marks = Progress.calendar(month, state.data.sessions, state.data.activities)
+    val climbDays = Climbing.days(state.data.activities, state.data.sessions).map { it.date }.toSet()
+    val marks = Progress.calendar(month, state.data.sessions, state.data.activities).toMutableMap().also { m ->
+        climbDays.filter { YearMonth.from(it) == month }.forEach { d ->
+            val cur = m[d] ?: DayMark(false, emptyList())
+            if ("climbing" !in cur.activities) m[d] = cur.copy(activities = cur.activities + "climbing")
+        }
+    }
     Card {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(month.format(DateTimeFormatter.ofPattern("MMMM yyyy")), style = T.Headline, color = Ink.Text, modifier = Modifier.weight(1f))
@@ -137,7 +157,7 @@ private fun CalendarCard(state: AppState, today: LocalDate) {
                     Box(Modifier.weight(1f).aspectRatio(1f), contentAlignment = Alignment.Center) {
                         if (i in 0 until month.lengthOfMonth()) {
                             val date = first.plusDays(i.toLong())
-                            DayCell(date, marks[date], date == today, date.isAfter(today), date == picked) { picked = if (picked == date) null else date }
+                            DayCell(date, marks[date], date == today, date.isAfter(today), date == picked, photoFile(date)) { picked = if (picked == date) null else date }
                         }
                     }
                 }
@@ -152,12 +172,19 @@ private fun CalendarCard(state: AppState, today: LocalDate) {
                 p.format(DateTimeFormatter.ofPattern("EEEE d MMMM")) + " · " + (bits.joinToString(", ").ifBlank { "Rest" }),
                 style = T.Footnote, color = Ink.TextMid,
             )
+            val big = photoFile(p)?.let { f -> remember(f.path) { trainer.app.Photos.thumbnail(f.path, 900)?.asImageBitmap() } }
+            if (big != null) androidx.compose.foundation.Image(
+                big, null, Modifier.padding(top = 10.dp).fillMaxWidth().aspectRatio(4f / 3f).clip(Rounded),
+                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+            )
         } else {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(10.dp).clip(CircleShape).background(Ink.Red))
                 Text("Workout", style = T.Footnote, color = Ink.TextMid, modifier = Modifier.padding(start = 6.dp, end = 16.dp))
+                Box(Modifier.size(10.dp).border(2.dp, Ink.Blue, CircleShape))
+                Text("Climbing", style = T.Footnote, color = Ink.TextMid, modifier = Modifier.padding(start = 6.dp, end = 16.dp))
                 Box(Modifier.size(10.dp).border(1.5.dp, Ink.RedBright, CircleShape))
-                Text("Climbing, ultimate…", style = T.Footnote, color = Ink.TextMid, modifier = Modifier.padding(start = 6.dp))
+                Text("Ultimate, cardio", style = T.Footnote, color = Ink.TextMid, modifier = Modifier.padding(start = 6.dp))
             }
         }
     }
@@ -174,17 +201,27 @@ private fun MonthArrow(symbol: String, enabled: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun DayCell(date: LocalDate, mark: DayMark?, isToday: Boolean, future: Boolean, picked: Boolean, onClick: () -> Unit) {
+private fun DayCell(date: LocalDate, mark: DayMark?, isToday: Boolean, future: Boolean, picked: Boolean, photo: java.io.File?, onClick: () -> Unit) {
     val lift = mark?.lift == true
-    val activity = mark?.activities?.isNotEmpty() == true
+    val climb = mark?.activities?.contains("climbing") == true
+    val other = mark?.activities?.any { it != "climbing" } == true
+    val activity = climb || other
     var m = Modifier.size(36.dp).clip(CircleShape)
     if (lift) m = m.background(Ink.Red)
-    if (activity) m = m.border(1.5.dp, Ink.RedBright, CircleShape)
+    // Climbing gets the blue ring; when both, blue wins (red is already the fill or shown by "other").
+    if (climb) m = m.border(2.dp, Ink.Blue, CircleShape)
+    else if (other) m = m.border(1.5.dp, Ink.RedBright, CircleShape)
     if (picked && !activity) m = m.border(1.dp, Ink.TextMid, CircleShape)
     Box(
         m.clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, enabled = !future, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
+        // A tiny round photo under the day number, dimmed so the number stays readable.
+        val thumb = photo?.let { f -> remember(f.path) { trainer.app.Photos.thumbnail(f.path, 96)?.asImageBitmap() } }
+        if (thumb != null) {
+            androidx.compose.foundation.Image(thumb, null, Modifier.fillMaxSize().padding(2.dp).clip(CircleShape), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+            Box(Modifier.fillMaxSize().padding(2.dp).clip(CircleShape).background(Ink.Black.copy(alpha = 0.45f)))
+        }
         Text(
             date.dayOfMonth.toString(),
             style = T.Subhead.copy(fontWeight = if (isToday || lift) FontWeight.SemiBold else FontWeight.Normal),
@@ -329,6 +366,114 @@ private fun WorkoutTrendCard(state: AppState) {
             Text(first.date.format(dayMonth), style = T.Caption, color = Ink.TextDim, modifier = Modifier.weight(1f))
             Text("Range ${lb(bottom)} – ${lb(top)}", style = T.Caption, color = Ink.TextDim)
             Text(trend.last().date.format(dayMonth), style = T.Caption, color = Ink.TextDim, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
+        }
+    }
+}
+
+// ------------------------------------------------------------------ muscles
+
+/** Sets per body region over a period, as horizontal bars; tap a region to see its muscles. */
+@Composable
+private fun MusclesCard(state: AppState, today: LocalDate) {
+    var days by remember { mutableIntStateOf(30) }
+    var open by remember { mutableStateOf<String?>(null) }
+    val b = Muscles.breakdown(state.data.logs, state.data.exercises, today.minusDays(days.toLong() - 1), today)
+    Segmented(listOf("7" to "7 days", "30" to "30 days", "90" to "90 days"), days.toString(), { days = it.toInt() }, Modifier.padding(horizontal = Margin).padding(bottom = 10.dp))
+    Card {
+        val max = b.regions.values.maxOrNull()?.coerceAtLeast(1.0) ?: 1.0
+        if (b.regions.values.all { it == 0.0 }) {
+            Text("No sets in this period yet.", style = T.Subhead, color = Ink.TextMid)
+            return@Card
+        }
+        b.regions.forEach { (region, sets) ->
+            val isOpen = open == region
+            Column(
+                Modifier.fillMaxWidth().clip(Rounded)
+                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { open = if (isOpen) null else region }
+                    .padding(vertical = 7.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(region, style = T.Subhead, color = Ink.Text, modifier = Modifier.width(84.dp))
+                    Box(Modifier.weight(1f).height(10.dp)) {
+                        if (sets > 0) Box(Modifier.fillMaxWidth((sets / max).toFloat()).height(10.dp).background(if (isOpen) Ink.RedBright else Ink.Red, Pill))
+                    }
+                    Text(fmtSets(sets), style = T.Subhead, color = Ink.TextMid, textAlign = TextAlign.End, modifier = Modifier.width(64.dp))
+                }
+                if (isOpen) {
+                    val muscles = b.muscles.filter { (m, _) -> Muscles.region(m) == region }
+                    Text(
+                        muscles.entries.joinToString("  ·  ") { "${it.key} ${fmtSets(it.value)}" }.ifBlank { "Nothing logged" },
+                        style = T.Footnote, color = Ink.TextDim, modifier = Modifier.padding(start = 84.dp, top = 4.dp),
+                    )
+                }
+            }
+        }
+        Text("Sets per region. The main muscle of an exercise counts a full set, helpers half. Tap a row for detail.", style = T.Caption, color = Ink.TextDim, modifier = Modifier.padding(top = 8.dp))
+    }
+}
+
+private fun fmtSets(v: Double) = (if (v % 1.0 == 0.0) v.toInt().toString() else "%.1f".format(v)) + " sets"
+
+// ------------------------------------------------------------------ climbing
+
+@Composable
+private fun ClimbingCard(state: AppState, today: LocalDate) {
+    val days = Climbing.days(state.data.activities, state.data.sessions)
+    val month = days.count { YearMonth.from(it.date) == YearMonth.from(today) }
+    val last30 = days.count { it.date > today.minusDays(30) }
+    val weeks = Climbing.perWeek(days, today, 12)
+    val avg = weeks.dropLast(1).takeLast(8).map { it.second }.average().takeIf { !it.isNaN() } ?: 0.0
+    Row(Modifier.padding(horizontal = Margin).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        StatTile(month.toString(), "This month", Modifier.weight(1f), Ink.Blue)
+        StatTile(last30.toString(), "Last 30 days", Modifier.weight(1f), Ink.Blue)
+        StatTile("%.1f".format(avg), "Per week", Modifier.weight(1f), Ink.Blue)
+    }
+    Spacer(Modifier.height(10.dp))
+    Card {
+        var sel by remember(weeks.size) { mutableIntStateOf(weeks.lastIndex) }
+        val w = weeks[sel]
+        ChartHeader(
+            kicker = if (sel == weeks.lastIndex) "This week" else "Week of " + w.first.format(dayMonth),
+            value = plural(w.second, "climbing day"),
+            detail = days.filter { Planner.weekStart(it.date) == w.first }.map { it.gym.ifBlank { "?" } }.distinct().joinToString(", "),
+        )
+        val max = weeks.maxOf { it.second }.coerceAtLeast(3)
+        Canvas(
+            Modifier.fillMaxWidth().height(110.dp).padding(top = 14.dp).pointerInput(weeks) {
+                detectTapGestures { o -> sel = (o.x / (size.width / weeks.size)).toInt().coerceIn(0, weeks.lastIndex) }
+            },
+        ) {
+            val slot = size.width / weeks.size
+            val barW = slot * 0.56f
+            val r = 4.dp.toPx()
+            weeks.forEachIndexed { i, (_, n) ->
+                if (n == 0) return@forEachIndexed
+                val h = n.toFloat() / max * size.height
+                val left = i * slot + (slot - barW) / 2
+                val c = if (i == sel) Ink.Blue else Ink.BlueFaint
+                drawRoundRect(c, Offset(left, size.height - h), Size(barW, h), CornerRadius(r, r))
+                if (h > r) drawRect(c, Offset(left, size.height - r), Size(barW, r))
+            }
+            drawLine(Ink.TextDim, Offset(0f, size.height), Offset(size.width, size.height), 1f)
+        }
+        Row(Modifier.fillMaxWidth().padding(top = 6.dp)) {
+            weeks.forEachIndexed { i, (start, _) ->
+                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                    if (i % 4 == 3) Text(start.format(dayMonth), style = T.Caption, color = Ink.TextDim, maxLines = 1, modifier = Modifier.wrapContentWidth(unbounded = true))
+                }
+            }
+        }
+        val gyms = Climbing.byGym(days.filter { it.date > today.minusDays(90) })
+        if (gyms.isNotEmpty()) {
+            Text("GYMS, LAST 90 DAYS", style = T.Caption.copy(letterSpacing = 0.8.sp), color = Ink.TextDim, modifier = Modifier.padding(top = 16.dp, bottom = 4.dp))
+            val top = gyms.first().second.toFloat()
+            gyms.forEach { (g, n) ->
+                Row(Modifier.padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(g, style = T.Subhead, color = Ink.Text, maxLines = 1, modifier = Modifier.width(120.dp))
+                    Box(Modifier.weight(1f).height(8.dp)) { Box(Modifier.fillMaxWidth(n / top).height(8.dp).background(Ink.Blue, Pill)) }
+                    Text(plural(n, "day"), style = T.Subhead, color = Ink.TextMid, textAlign = TextAlign.End, modifier = Modifier.width(64.dp))
+                }
+            }
         }
     }
 }

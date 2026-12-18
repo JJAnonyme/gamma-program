@@ -57,6 +57,11 @@ import trainer.core.ActiveSession
 import trainer.core.LoadType
 import trainer.core.Planner
 import trainer.core.SetLog
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.ui.graphics.asImageBitmap
+import trainer.core.SessionStatus
+import trainer.core.Plates
+import trainer.core.Records
 import trainer.core.SetPlan
 import trainer.core.fmtNum
 import java.time.Duration
@@ -89,6 +94,8 @@ fun WorkoutScreen(repo: Repository, state: AppState, onLeave: () -> Unit) {
     var picking by remember { mutableStateOf<Int?>(null) } // -1 = add, otherwise swap item index
     var finishing by remember { mutableStateOf(false) }
     var logEdit by remember { mutableStateOf<SetLog?>(null) }
+    var prToast by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(prToast) { if (prToast != null) { delay(3500); prToast = null } }
 
     val logs = data.logs
     val mine = logs.filter { it.sessionId == active.sessionId }
@@ -116,6 +123,10 @@ fun WorkoutScreen(repo: Repository, state: AppState, onLeave: () -> Unit) {
     fun complete(i: Int, set: Int) {
         val item = active.items[i]
         val p = planFor(i, set)
+        val newSet = SetLog(active.sessionId, active.date, item.exercise, set, p.weightLb, p.reps)
+        Records.of(newSet, logs + newSet).firstOrNull()?.let { kind ->
+            prToast = "${item.exercise}  ·  " + (p.weightLb?.let { fmtNum(it) + " × " } ?: "") + (p.reps ?: "") + "  ·  " + kind.label
+        }
         repo.logSet(item.exercise, set, p.weightLb, p.reps)
         drafts.remove("$i:$set")
         val label = nextLabel(i, set)
@@ -130,12 +141,9 @@ fun WorkoutScreen(repo: Repository, state: AppState, onLeave: () -> Unit) {
     Box(Modifier.fillMaxSize().background(Ink.Black)) {
         Column(Modifier.fillMaxSize()) {
             // Navigation bar: back, centred title with elapsed time, Finish.
-            Box(Modifier.fillMaxWidth().statusBarsPadding().height(56.dp).padding(horizontal = 12.dp)) {
+            Box(Modifier.fillMaxWidth().statusBarsPadding().height(64.dp).padding(horizontal = 12.dp)) {
                 PillButton("‹ Today", onLeave, Modifier.align(Alignment.CenterStart), style = Btn.Quiet)
-                Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("Workout ${active.workout}", style = T.Headline, color = Ink.Text)
-                    ElapsedLine(active, doneSets, totalSets)
-                }
+                WorkoutClock(active, doneSets, totalSets, { repo.togglePause() }, Modifier.align(Alignment.Center))
                 PillButton("Finish", { finishing = true }, Modifier.align(Alignment.CenterEnd), style = Btn.Primary, height = 36.dp)
             }
             Box(Modifier.fillMaxWidth().height(1.dp).background(Ink.Hairline))
@@ -144,6 +152,9 @@ fun WorkoutScreen(repo: Repository, state: AppState, onLeave: () -> Unit) {
                 Modifier.weight(1f),
                 contentPadding = PaddingValues(start = Margin, end = Margin, top = 8.dp, bottom = if (rest != null) 150.dp else 40.dp),
             ) {
+                lastWorkoutLine(data, active)?.let { line ->
+                    item { Text(line, style = T.Footnote, color = Ink.TextMid, modifier = Modifier.padding(top = 4.dp)) }
+                }
                 val warmups = Planner.warmups(data.program, active.date)
                 if (warmups.isNotEmpty()) item {
                     WarmupBlock(warmups.map { w -> w.exercise to listOfNotNull((w.repMax ?: w.repMin)?.let { "$it reps" }, w.notes.ifBlank { null }).joinToString(" · ") })
@@ -165,6 +176,10 @@ fun WorkoutScreen(repo: Repository, state: AppState, onLeave: () -> Unit) {
                             else -> "↑ harder"
                         },
                         cue = listOf(item.notes, ex?.cues.orEmpty()).filter { it.isNotBlank() }.distinct().joinToString(" "),
+                        lastTime = previous[i].takeIf { it.isNotEmpty() }?.let { l ->
+                            "Last time, " + l.first().date.format(java.time.format.DateTimeFormatter.ofPattern("EEE d MMM")) + ":  " +
+                                l.joinToString("  ·  ") { s -> (s.weightLb?.let { fmtNum(it) + " × " } ?: "") + (s.reps ?: "—") + unit }
+                        },
                         canRemove = logged.isEmpty(),
                         weightHeader = if (loadType == LoadType.WEIGHT) "LB" else "",
                         repsHeader = if (loadType == LoadType.TIME) "SEC" else "REPS",
@@ -185,6 +200,7 @@ fun WorkoutScreen(repo: Repository, state: AppState, onLeave: () -> Unit) {
                             val p = done?.let { SetPlan(it.weightLb, it.reps) } ?: planFor(i, set)
                             val prev = previous[i].firstOrNull { it.set == set }
                             SetRow(
+                                badge = done?.let { d -> Records.of(d, logs).firstOrNull()?.let { "PR" } },
                                 set = set,
                                 previous = prev?.let { s -> (s.weightLb?.let { fmtNum(it) + " × " } ?: "") + (s.reps ?: "—") + unit } ?: "—",
                                 weight = p.weightLb,
@@ -210,6 +226,18 @@ fun WorkoutScreen(repo: Repository, state: AppState, onLeave: () -> Unit) {
             RestBar(r.endsAt, r.totalSec, r.label, Modifier.align(Alignment.BottomCenter))
         }
 
+        prToast?.let { msg ->
+            Row(
+                Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 70.dp, start = 16.dp, end = 16.dp)
+                    .background(Ink.Black, Pill).border(1.dp, Ink.RedBright, Pill).padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                PrBadge()
+                Spacer(Modifier.width(10.dp))
+                Text("New record  ·  $msg", style = T.Subhead, color = Ink.Text, maxLines = 2)
+            }
+        }
+
         // The keypad panel sits over everything, including the rest bar.
         editing?.let { e ->
             val item = active.items[e.itemIndex]
@@ -223,6 +251,7 @@ fun WorkoutScreen(repo: Repository, state: AppState, onLeave: () -> Unit) {
                 weightStep = ex?.incrementLb ?: Planner.DEFAULT_INCREMENT_LB,
                 showWeight = ex?.loadType != LoadType.TIME,
                 repsUnit = if (ex?.loadType == LoadType.TIME) "s" else "reps",
+                barbell = Plates.isBarbell(ex),
                 onDismiss = { editing = null },
                 onDone = { w, r ->
                     drafts["${e.itemIndex}:${e.set}"] = SetPlan(w, r)
@@ -274,10 +303,15 @@ fun WorkoutScreen(repo: Repository, state: AppState, onLeave: () -> Unit) {
         FinishDialog(
             nothingLogged = mine.isEmpty(),
             status = active.status(logs),
+            climbGyms = data.gyms.filter { it.forClimbing }.map { it.name },
+            defaultClimbGym = data.gyms.firstOrNull { it.name == active.gym && it.forClimbing }?.name ?: state.settings.lastClimbGym,
+            stravaConnected = state.strava?.connected == true,
+            stravaDefault = state.settings.postToStrava,
             onDismiss = { finishing = false },
-            onFinish = { climbing, notes ->
+            onFinish = { climbing, notes, climbGym, photo, strava ->
                 RestTimer.skip(context)
-                repo.finishSession(climbing, notes)
+                val id = repo.finishSession(climbing, notes, climbGym, strava)
+                if (id != null && photo != null) repo.addPhoto("Sessions", id, photo)
                 finishing = false
                 onLeave()
             },
@@ -288,6 +322,94 @@ fun WorkoutScreen(repo: Repository, state: AppState, onLeave: () -> Unit) {
                 onLeave()
             },
         )
+    }
+}
+
+/** Big workout clock in the middle of the bar. Tap to pause or resume. */
+@Composable
+private fun WorkoutClock(active: ActiveSession, done: Int, total: Int, onToggle: () -> Unit, modifier: Modifier) {
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(active.paused) {
+        while (!active.paused) {
+            now = System.currentTimeMillis()
+            delay(250)
+        }
+    }
+    val sec = active.elapsedMs(now) / 1000
+    val clock = if (sec >= 3600) "%d:%02d:%02d".format(sec / 3600, sec / 60 % 60, sec % 60) else "%d:%02d".format(sec / 60, sec % 60)
+    // Blink gently while paused, so it's obvious the clock isn't running.
+    val blink by androidx.compose.animation.core.rememberInfiniteTransition(label = "pause").animateFloat(
+        1f, 0.35f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(700), androidx.compose.animation.core.RepeatMode.Reverse), label = "a",
+    )
+    Column(
+        modifier.clip(Rounded).clickable(onClick = onToggle).padding(horizontal = 14.dp, vertical = 2.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            clock, style = T.Title2.copy(fontWeight = FontWeight.Medium),
+            color = if (active.paused) Ink.RedBright.copy(alpha = blink) else Ink.Text,
+        )
+        Text(
+            if (active.paused) "Paused · tap to resume" else "Workout ${active.workout}  ·  $done/$total sets",
+            style = T.Caption, color = if (active.paused) Ink.RedBright else Ink.TextDim,
+        )
+    }
+}
+
+/** "Last Workout B: Tue 9 Dec · 42 min · 9 sets" */
+private fun lastWorkoutLine(data: trainer.core.TrainingData, active: ActiveSession): String? {
+    val last = data.sessions.filter { it.workout == active.workout && it.id != active.sessionId && it.status != SessionStatus.IN_PROGRESS }
+        .maxWithOrNull(compareBy({ it.date }, { it.id })) ?: return null
+    val sets = data.logs.count { it.sessionId == last.id }
+    val mins = last.durationMin ?: runCatching {
+        Duration.between(LocalTime.parse(last.startTime), LocalTime.parse(last.endTime)).toMinutes().toInt().takeIf { it > 0 }
+    }.getOrNull()
+    return "Last Workout ${last.workout}: " + listOfNotNull(
+        last.date.format(java.time.format.DateTimeFormatter.ofPattern("EEE d MMM")),
+        mins?.let { "$it min" },
+        plural(sets, "set"),
+    ).joinToString("  ·  ")
+}
+
+@Composable
+fun PrBadge() {
+    Box(Modifier.background(Ink.RedBright, Pill).padding(horizontal = 7.dp, vertical = 1.dp)) {
+        Text("PR", style = T.Caption.copy(fontWeight = FontWeight.Bold), color = Ink.Black)
+    }
+}
+
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+fun GymPills(names: List<String>, selected: String, onSelect: (String) -> Unit, climbing: Boolean = false) {
+    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        names.forEach { n ->
+            val on = n == selected
+            Pressable(
+                { onSelect(n) }, Modifier.height(36.dp), shape = Pill,
+                border = if (on) (if (climbing) Ink.Blue else Ink.RedBright) else Ink.RedFaint,
+                borderWidth = if (on) 1.5.dp else 1.dp,
+            ) {
+                Text(n, style = T.Subhead.copy(fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal), color = if (on) Ink.Text else Ink.TextMid, modifier = Modifier.padding(horizontal = 14.dp))
+            }
+        }
+    }
+}
+
+@Composable
+fun PhotoPicker(photo: ByteArray?, onPick: () -> Unit, onClear: () -> Unit) {
+    if (photo == null) {
+        PillButton("Add photo", onPick, Modifier.fillMaxWidth(), height = 44.dp)
+    } else {
+        val bmp = remember(photo) { android.graphics.BitmapFactory.decodeByteArray(photo, 0, photo.size)?.asImageBitmap() }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (bmp != null) androidx.compose.foundation.Image(
+                bmp, null, Modifier.size(64.dp).clip(RoundedCornerShape(10.dp)),
+                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+            )
+            Spacer(Modifier.width(12.dp))
+            Text("Photo added", style = T.Subhead, color = Ink.TextMid, modifier = Modifier.weight(1f))
+            PillButton("Remove", onClear, style = Btn.Quiet)
+        }
     }
 }
 
@@ -340,6 +462,7 @@ private fun ExerciseBlock(
     meta: String,
     tag: String?,
     cue: String,
+    lastTime: String?,
     canRemove: Boolean,
     weightHeader: String,
     repsHeader: String,
@@ -383,6 +506,9 @@ private fun ExerciseBlock(
         if (cue.isNotBlank()) {
             Text(cue, style = T.Footnote, color = Ink.TextDim, modifier = Modifier.padding(top = 6.dp))
         }
+        if (lastTime != null) {
+            Text(lastTime, style = T.Footnote.copy(fontWeight = FontWeight.Medium), color = Ink.TextMid, modifier = Modifier.padding(top = 6.dp))
+        }
         // Table header, same columns as the rows.
         Row(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             HeaderCell("SET", Modifier.width(Cols.Set), TextAlign.Start)
@@ -406,6 +532,7 @@ private fun HeaderCell(text: String, modifier: Modifier, align: TextAlign) {
 
 @Composable
 private fun SetRow(
+    badge: String?,
     set: Int,
     previous: String,
     weight: Double?,
@@ -429,7 +556,13 @@ private fun SetRow(
     }
     Row(Modifier.fillMaxWidth().height(52.dp), verticalAlignment = Alignment.CenterVertically) {
         Text("$set", style = T.Headline, color = if (isNext) Ink.Text else Ink.TextDim, modifier = Modifier.width(Cols.Set))
-        Text(previous, style = T.Subhead, color = Ink.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+            Text(previous, style = T.Subhead, color = Ink.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+            if (badge != null) {
+                Spacer(Modifier.width(6.dp))
+                PrBadge()
+            }
+        }
         val wText = when {
             weight != null -> fmtNum(weight)
             loadType == LoadType.WEIGHT -> "—"
@@ -590,19 +723,30 @@ fun ExercisePicker(data: trainer.core.TrainingData, title: String, onDismiss: ()
 private fun FinishDialog(
     nothingLogged: Boolean,
     status: String,
+    climbGyms: List<String>,
+    defaultClimbGym: String,
+    stravaConnected: Boolean,
+    stravaDefault: Boolean,
     onDismiss: () -> Unit,
-    onFinish: (String, String) -> Unit,
+    onFinish: (String, String, String, ByteArray?, Boolean) -> Unit,
     onDiscard: () -> Unit,
 ) {
     var climbing by remember { mutableStateOf("none") }
     var notes by remember { mutableStateOf("") }
+    var climbGym by remember { mutableStateOf(defaultClimbGym.ifBlank { climbGyms.firstOrNull().orEmpty() }) }
+    var photo by remember { mutableStateOf<ByteArray?>(null) }
+    var strava by remember { mutableStateOf(stravaDefault) }
+    val context = LocalContext.current
+    val pick = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) photo = runCatching { trainer.app.Photos.load(context, uri) }.getOrNull()
+    }
     BlackDialog(
         title = if (nothingLogged) "Nothing logged yet" else "Finish workout?",
         onDismiss = onDismiss,
         buttons = {
             PillButton("Keep going", onDismiss, Modifier.weight(1f), height = 46.dp)
             if (nothingLogged) PillButton("Discard", onDiscard, Modifier.weight(1f), style = Btn.Primary, height = 46.dp)
-            else PillButton("Save", { onFinish(climbing, notes.trim()) }, Modifier.weight(1f), style = Btn.Primary, height = 46.dp)
+            else PillButton("Save", { onFinish(climbing, notes.trim(), if (climbing == "none") "" else climbGym, photo, stravaConnected && strava) }, Modifier.weight(1f), style = Btn.Primary, height = 46.dp)
         },
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -612,8 +756,29 @@ private fun FinishDialog(
                 if (status == "partial") Text("Some sets weren't done. It'll be saved as a partial session.", style = T.Subhead, color = Ink.TextMid, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
                 Text("Climbing today", style = T.Footnote, color = Ink.TextDim)
                 Segmented(listOf("none" to "No", "before" to "Before", "after" to "After"), climbing, { climbing = it })
+                if (climbing != "none" && climbGyms.isNotEmpty()) {
+                    GymPills(climbGyms, climbGym, { climbGym = it }, climbing = true)
+                }
                 Field(notes, { notes = it }, Modifier.fillMaxWidth(), label = "Notes: energy, pain, anything", singleLine = false, minLines = 2)
+                PhotoPicker(photo, onPick = {
+                    pick.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly))
+                }, onClear = { photo = null })
+                if (stravaConnected) SwitchRow("Post to Strava", strava) { strava = it }
             }
         }
+    }
+}
+
+@Composable
+fun SwitchRow(label: String, on: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, style = T.Body, color = Ink.Text, modifier = Modifier.weight(1f))
+        androidx.compose.material3.Switch(
+            checked = on, onCheckedChange = onChange,
+            colors = androidx.compose.material3.SwitchDefaults.colors(
+                checkedThumbColor = Ink.Text, checkedTrackColor = Ink.RedBright, checkedBorderColor = Ink.RedBright,
+                uncheckedThumbColor = Ink.TextDim, uncheckedTrackColor = Ink.Black, uncheckedBorderColor = Ink.RedFaint,
+            ),
+        )
     }
 }

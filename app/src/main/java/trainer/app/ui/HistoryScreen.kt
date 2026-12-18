@@ -20,6 +20,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -55,6 +58,19 @@ fun HistoryScreen(repo: Repository?, state: AppState) {
     val open = remember { mutableStateMapOf<String, Boolean>() }
     var deleting by remember { mutableStateOf<Entry?>(null) }
     val context = androidx.compose.ui.platform.LocalContext.current
+    var photoFor by remember { mutableStateOf<Pair<String, String>?>(null) } // tab to key
+    var photoVersion by remember { mutableStateOf(0) }
+    val pick = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()) { uri ->
+        val target = photoFor
+        if (uri != null && target != null && repo != null) {
+            runCatching { trainer.app.Photos.load(context, uri) }.getOrNull()?.let { repo.addPhoto(target.first, target.second, it); photoVersion++ }
+        }
+        photoFor = null
+    }
+    fun pickFor(tab: String, key: String) {
+        photoFor = tab to key
+        pick.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly))
+    }
     val monthFmt = DateTimeFormatter.ofPattern("MMMM yyyy")
 
     deleting?.let { e ->
@@ -84,12 +100,18 @@ fun HistoryScreen(repo: Repository?, state: AppState) {
                                 val canDelete = e.a.id.isNotBlank()
                                 GroupRow(
                                     title = e.a.sport.replaceFirstChar { it.uppercase() },
-                                    subtitle = listOfNotNull(e.a.durationMin?.let { "$it min" }, e.a.intensity.ifBlank { null }, e.a.notes.ifBlank { null }).joinToString(" · ").ifBlank { null },
+                                    subtitle = listOfNotNull(
+                                        e.a.gym.ifBlank { null }, e.a.durationMin?.let { "$it min" }, e.a.intensity.ifBlank { null }, e.a.notes.ifBlank { null },
+                                        if (e.a.source == "strava") "from Strava" else null,
+                                    ).joinToString(" · ").ifBlank { null },
                                     value = if (!canDelete) null else if (isOpen) "˄" else "˅",
-                                    leading = { DateBadge(e.date) },
+                                    leading = { DateBadge(e.date, if (e.a.sport == "climbing") Ink.Blue else null) },
                                     onClick = if (canDelete) ({ open[e.key] = !isOpen }) else null,
                                     below = if (!isOpen) null else ({
-                                        DeleteLink("Delete activity", Modifier.padding(start = 52.dp)) { deleting = e }
+                                        Column(Modifier.padding(start = 52.dp)) {
+                                            PhotoRow(repo, e.a.id, e.a.photo, photoVersion) { pickFor("Activities", e.a.id) }
+                                            DeleteLink("Delete activity") { deleting = e }
+                                        }
                                     }),
                                 )
                             }
@@ -119,6 +141,10 @@ fun HistoryScreen(repo: Repository?, state: AppState) {
                                                     )
                                                 }
                                             }
+                                            PhotoRow(repo, e.s.id, e.s.photo, photoVersion) { pickFor("Sessions", e.s.id) }
+                                            if (e.s.stravaId.isNotBlank() && !e.s.stravaId.startsWith("error")) {
+                                                Text("Posted to Strava", style = T.Footnote, color = Ink.TextDim, modifier = Modifier.padding(top = 4.dp))
+                                            }
                                             DeleteLink("Delete workout", Modifier.padding(top = 6.dp)) { deleting = e }
                                         }
                                     }),
@@ -129,6 +155,24 @@ fun HistoryScreen(repo: Repository?, state: AppState) {
                 }
             }
         }
+    }
+}
+
+/** The local photo if this phone has it, else a link to Drive, else "Add photo". */
+@Composable
+private fun PhotoRow(repo: Repository?, key: String, driveUrl: String, version: Int, onAdd: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val local = remember(key, version) { repo?.photoFile(key)?.let { trainer.app.Photos.thumbnail(it.path)?.asImageBitmap() } }
+    when {
+        local != null -> androidx.compose.foundation.Image(
+            local, null,
+            Modifier.padding(top = 8.dp).fillMaxWidth().height(200.dp).clip(Rounded),
+            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+        )
+        driveUrl.isNotBlank() -> PillButton("Open photo", {
+            context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(driveUrl)))
+        }, style = Btn.Quiet)
+        repo != null -> PillButton("Add photo", onAdd, style = Btn.Quiet)
     }
 }
 
@@ -161,9 +205,9 @@ private fun ConfirmDelete(entry: Entry, onDismiss: () -> Unit, onConfirm: () -> 
 
 /** Day number over weekday, fixed width so every row's text starts in the same place. */
 @Composable
-private fun DateBadge(date: LocalDate) {
+private fun DateBadge(date: LocalDate, accent: androidx.compose.ui.graphics.Color? = null) {
     Column(Modifier.width(40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(date.dayOfMonth.toString(), style = T.Title3.copy(fontWeight = FontWeight.Medium), color = Ink.Text)
+        Text(date.dayOfMonth.toString(), style = T.Title3.copy(fontWeight = FontWeight.Medium), color = accent ?: Ink.Text)
         Text(date.format(DateTimeFormatter.ofPattern("EEE")).uppercase(), style = T.Caption, color = Ink.TextDim)
     }
 }

@@ -106,9 +106,36 @@ data class ScheduleRow(
     }
 }
 
-data class Gym(val name: String, val type: String, val equipment: String, val missing: String, val notes: String) {
+/**
+ * A place you train. [type] is "climbing", "gym" or "both". [lat]/[lng] are saved from the phone
+ * ("Add this location") so the app can pick the gym you're standing in.
+ */
+data class Gym(
+    val name: String,
+    val type: String = "gym",
+    val equipment: String = "",
+    val missing: String = "",
+    val notes: String = "",
+    val lat: Double? = null,
+    val lng: Double? = null,
+    val radiusM: Int? = null,
+) {
+    val forClimbing get() = type == "climbing" || type == "both"
+    val forLifting get() = type != "climbing"
+
+    fun toRow(): Row = mapOf(
+        "gym" to name,
+        "type" to type,
+        "lat" to (lat?.let { "%.6f".format(java.util.Locale.ROOT, it) } ?: ""),
+        "lng" to (lng?.let { "%.6f".format(java.util.Locale.ROOT, it) } ?: ""),
+        "radius_m" to (radiusM?.toString() ?: ""),
+    )
+
     companion object {
-        fun from(r: Row) = Gym(r.str("gym"), r.str("type"), r.str("equipment"), r.str("missing"), r.str("notes"))
+        fun from(r: Row) = Gym(
+            r.str("gym"), r.str("type").lowercase().ifEmpty { "gym" }, r.str("equipment"), r.str("missing"), r.str("notes"),
+            r.dbl("lat"), r.dbl("lng"), r.int("radius_m"),
+        )
     }
 }
 
@@ -128,6 +155,13 @@ data class Session(
     val startTime: String = "",
     val endTime: String = "",
     val notes: String = "",
+    /** Minutes of training, pauses left out. */
+    val durationMin: Int? = null,
+    /** "yes" asks the sheet's script to post this workout to Strava. */
+    val stravaPost: String = "",
+    /** Set by the sheet's script (Drive photo link, Strava activity id); the app never writes them. */
+    val photo: String = "",
+    val stravaId: String = "",
 ) {
     fun toRow(): Row = mapOf(
         "session_id" to id,
@@ -139,6 +173,8 @@ data class Session(
         "start_time" to startTime,
         "end_time" to endTime,
         "notes" to notes,
+        "duration_min" to (durationMin?.toString() ?: ""),
+        "strava_post" to stravaPost,
     )
 
     companion object {
@@ -148,6 +184,7 @@ data class Session(
             return Session(
                 id, date, r.str("workout"), r.str("status").lowercase().ifEmpty { SessionStatus.DONE },
                 r.str("gym"), r.str("climbing").lowercase(), r.str("start_time"), r.str("end_time"), r.str("notes"),
+                r.int("duration_min"), r.str("strava_post"), r.str("photo"), r.str("strava_id"),
             )
         }
     }
@@ -195,9 +232,12 @@ data class Activity(
     val notes: String = "",
     val source: String = "manual",
     val externalId: String = "",
+    val gym: String = "",
+    val photo: String = "",
 ) {
     fun toRow(): Row = mapOf(
         "id" to id,
+        "gym" to gym,
         "date" to date.toString(),
         "sport" to sport,
         "duration_min" to (durationMin?.toString() ?: ""),
@@ -212,7 +252,7 @@ data class Activity(
             val date = r.date("date") ?: return null
             return Activity(
                 r.str("id"), date, r.str("sport").lowercase(), r.int("duration_min"),
-                r.str("intensity"), r.str("notes"), r.str("source"), r.str("external_id"),
+                r.str("intensity"), r.str("notes"), r.str("source"), r.str("external_id"), r.str("gym"), r.str("photo"),
             )
         }
     }
