@@ -68,28 +68,24 @@ class PlannerTest {
     private fun day(s: String) = LocalDate.parse(s)
 
     @Test
-    fun restDayAfterTuesdayWorkoutPointsToFriday() {
-        val s = Planner.suggest(day("2026-12-17"), data.schedule, data.sessions) // Thursday
-        assertNull(s.workout)
-        assertEquals("B on Fri", s.nextUp)
+    fun nextWorkoutFollowsTheRotationNotTheDay() {
+        // Last done was A (Wed 16). B comes next on any day, even a scheduled A or C day.
+        for (d in listOf("2026-12-17", "2026-12-20", "2026-12-22")) {
+            assertEquals("B", Planner.suggest(day(d), data.schedule, data.sessions).workout, d)
+        }
+        assertEquals("Next workout · after A on Wed 16", Planner.suggest(day("2026-12-17"), data.schedule, data.sessions).reason)
     }
 
     @Test
-    fun fridaySuggestsB() {
-        assertEquals("B", Planner.suggest(day("2026-12-18"), data.schedule, data.sessions).workout)
+    fun rotationWrapsAround() {
+        val sessions = data.sessions + Session("2026-12-18-1", day("2026-12-18"), "B", "done") + Session("2026-12-20-1", day("2026-12-20"), "C", "partial")
+        assertEquals("A", Planner.suggest(day("2026-12-21"), data.schedule, sessions).workout)
+        assertEquals("Trained today · next time", Planner.suggest(day("2026-12-20"), data.schedule, sessions).reason)
     }
 
     @Test
-    fun missedFridayComesBackOnSunday() {
-        val s = Planner.suggest(day("2026-12-20"), data.schedule, data.sessions)
-        assertEquals("B", s.workout)
-        assertEquals("Missed on Fri", s.reason)
-    }
-
-    @Test
-    fun newWeekStartsClean() {
-        // Next Tuesday: last week's missed B and C don't carry over.
-        assertEquals("A", Planner.suggest(day("2026-12-22"), data.schedule, data.sessions).workout)
+    fun firstEverWorkoutIsTheFirstInTheRotation() {
+        assertEquals("A", Planner.suggest(day("2026-12-17"), data.schedule, emptyList()).workout)
     }
 
     @Test

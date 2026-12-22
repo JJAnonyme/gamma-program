@@ -49,23 +49,21 @@ object Planner {
     }
 
     /**
-     * Suggest what to lift today. The ideal week comes from Schedule; a lift missed earlier this week
-     * comes first, then today's. Nothing carries over into the next week.
+     * The next workout in the rotation, whatever day it is: the one after the last workout done.
+     * The rotation is the order of the lifts in Schedule (A Tue, B Fri, C Sun -> A, B, C, A...),
+     * or [fallback] (the Program's workouts) when Schedule has none. Missing a day doesn't skip a workout.
      */
-    fun suggest(today: LocalDate, schedule: List<ScheduleRow>, sessions: List<Session>): Suggestion {
-        val slots = week(today, schedule, sessions)
-        val dow = today.dayOfWeek
-        val doneToday = sessions.any { it.date == today && it.workout.isNotBlank() }
-        val missed = slots.firstOrNull { !it.done && it.day < dow }
-        val todays = slots.firstOrNull { !it.done && it.day == dow }
-        val next = slots.firstOrNull { !it.done && it.day > dow }
-        val nextLabel = next?.let { "${it.workout} on ${dayShort(it.day)}" }
-        return when {
-            doneToday && todays == null -> Suggestion(null, "Already trained today.", nextLabel)
-            missed != null -> Suggestion(missed.workout, "Missed on ${dayShort(missed.day)}", nextLabel)
-            todays != null -> Suggestion(todays.workout, "Planned for today", nextLabel)
-            else -> Suggestion(null, if (next != null) "Rest day" else "Week's lifting done", nextLabel)
-        }
+    fun suggest(today: LocalDate, schedule: List<ScheduleRow>, sessions: List<Session>, fallback: List<String> = emptyList()): Suggestion {
+        val rotation = liftSlots(schedule).map { it.workout }.distinctBy { it.lowercase() }.ifEmpty { fallback }
+        if (rotation.isEmpty()) return Suggestion(null, "No workouts in the program")
+        val last = sessions
+            .filter { s -> !s.date.isAfter(today) && rotation.any { it.equals(s.workout, ignoreCase = true) } }
+            .maxWithOrNull(compareBy<Session>({ it.date }, { it.id }))
+            ?: return Suggestion(rotation.first(), "Next workout")
+        val i = rotation.indexOfFirst { it.equals(last.workout, ignoreCase = true) }
+        val next = rotation[(i + 1) % rotation.size]
+        val reason = if (last.date == today) "Trained today · next time" else "Next workout · after ${last.workout} on ${dayShort(last.date.dayOfWeek)} ${last.date.dayOfMonth}"
+        return Suggestion(next, reason)
     }
 
     fun dayShort(d: DayOfWeek) = d.name.take(1) + d.name.substring(1, 3).lowercase()
