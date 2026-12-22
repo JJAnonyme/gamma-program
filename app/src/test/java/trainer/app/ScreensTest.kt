@@ -114,7 +114,7 @@ class ScreensTest {
 /** The Progression tab is long; render it on a tall screen so the preview shows all of it. */
 class ProgressionPreviewTest {
     @get:Rule
-    val paparazzi = Paparazzi(deviceConfig = DeviceConfig.PIXEL_6.copy(screenHeight = 5600), theme = "android:Theme.Material.NoActionBar")
+    val paparazzi = Paparazzi(deviceConfig = DeviceConfig.PIXEL_6.copy(screenHeight = 6700), theme = "android:Theme.Material.NoActionBar")
 
     private val data = TrainingData(
         mapOf(
@@ -153,6 +153,8 @@ class ProgressionPreviewTest {
                 d = d.withOp(Op(id++, Tabs.ACTIVITIES, Op.UPSERT, trainer.core.Activity("c$w$k", day, "climbing", null, gym = listOf("Boulder spot", "Big wall", "Crux")[(w + k) % 3]).toRow()))
             }
         }
+        listOf("2026-07-02" to 150.0, "2026-08-10" to 148.5, "2026-09-01" to 147.0, "2026-10-19" to 149.0, "2026-11-05" to 146.2, "2026-11-19" to 145.6, "2026-12-14" to 144.8)
+            .forEach { (dt, w) -> d = d.withOp(Op(id++, Tabs.BODY_WEIGHT, Op.UPSERT, trainer.core.BodyWeight(LocalDate.parse(dt), w).toRow())) }
         paparazzi.snapshot { Themed { ProgressionScreen(AppState(data = d), today = LocalDate.parse("2026-12-17")) } }
     }
 }

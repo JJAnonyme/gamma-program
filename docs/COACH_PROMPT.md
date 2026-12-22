@@ -34,7 +34,7 @@ Dates are `yyyy-mm-dd`, weights are in **lb**, no formulas anywhere. Column name
 | Exercises | name, full_name, muscle_group, equipment, load_type, default_rest_sec, increment_lb, status, cues, why | You, with my OK |
 | Injury Watch | issue, status, since, details, keep_doing, avoid, red_flags, next_check, last_updated | You, with my OK |
 | Athlete Notes | topic, note, last_updated | You (keep it current) |
-| Body Weight | date, weight_lb, notes | Append only |
+| Body Weight | date, weight_lb, notes | You or the app: one row per date. When I tell you my weight, add a row (today's date unless I say otherwise); if that date already has a row, update it |
 | Sessions | session_id, date, workout, status, gym, climbing, start_time, end_time, notes, duration_min, strava_post, photo, strava_id | **The app** |
 | Log | session_id, date, exercise, set, weight_lb, reps, notes, logged_at | **The app** |
 | Activities | date, sport, duration_min, intensity, notes, source, external_id, id, gym, photo | **The app** (and Strava) |

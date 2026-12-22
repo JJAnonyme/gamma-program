@@ -155,7 +155,7 @@ class MainActivity : ComponentActivity() {
                                         when (t) {
                                             "history" -> HistoryScreen(repo, state)
                                             "settings" -> SettingsScreen(repo, state)
-                                            "progress" -> ProgressionScreen(state, photoOf = { repo.photoFile(it) })
+                                            "progress" -> ProgressionScreen(state, photoOf = { repo.photoFile(it) }, onLogWeight = repo::logWeight, onDeleteWeight = repo::deleteWeight)
                                             else -> TodayScreen(repo, state, onOpenWorkout = { inWorkout = true })
                                         }
                                     }

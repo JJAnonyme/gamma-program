@@ -171,6 +171,10 @@ class Repository(context: Context) {
 
     fun deleteGym(name: String) = queue(Tabs.GYMS, Op.DELETE, mapOf("gym" to name))
 
+    fun logWeight(entry: trainer.core.BodyWeight) = queue(Tabs.BODY_WEIGHT, Op.UPSERT, entry.toRow())
+
+    fun deleteWeight(date: LocalDate) = queue(Tabs.BODY_WEIGHT, Op.DELETE, mapOf("date" to date.toString()))
+
     fun setPostToStrava(on: Boolean) = update { it.copy(settings = it.settings.copy(postToStrava = on)) }
 
     fun setLastGym(name: String) = update { it.copy(settings = it.settings.copy(lastGym = name)) }

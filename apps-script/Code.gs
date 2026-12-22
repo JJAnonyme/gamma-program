@@ -23,6 +23,7 @@ const KEYS = {
   'Log': ['session_id', 'exercise', 'set'],
   'Activities': ['id'],
   'Gyms': ['gym'],
+  'Body Weight': ['date'],
 };
 
 /** Columns added by setup() if a tab doesn't have them yet. */

@@ -53,9 +53,12 @@ import trainer.core.Muscles
 import trainer.core.Planner
 import trainer.core.Progress
 import java.time.DayOfWeek
+import trainer.core.BodyWeight
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
+import androidx.compose.ui.text.input.KeyboardType
+import trainer.core.fmtNum
 import kotlin.math.abs
 
 private val dayMonth = DateTimeFormatter.ofPattern("d MMM")
@@ -68,7 +71,13 @@ private fun pct(p: Int?) = when {
 }
 
 @Composable
-fun ProgressionScreen(state: AppState, today: LocalDate = LocalDate.now(), photoOf: (String) -> java.io.File? = { null }) {
+fun ProgressionScreen(
+    state: AppState,
+    today: LocalDate = LocalDate.now(),
+    photoOf: (String) -> java.io.File? = { null },
+    onLogWeight: (BodyWeight) -> Unit = {},
+    onDeleteWeight: (LocalDate) -> Unit = {},
+) {
     val data = state.data
     val sessions = data.sessions
     val thisWeek = sessions.count { Planner.weekStart(it.date) == Planner.weekStart(today) }
@@ -100,6 +109,9 @@ fun ProgressionScreen(state: AppState, today: LocalDate = LocalDate.now(), photo
 
         SectionHeader("Climbing")
         ClimbingCard(state, today)
+
+        SectionHeader("Body weight")
+        BodyWeightCard(state, today, onLogWeight, onDeleteWeight)
     }
 }
 
@@ -475,6 +487,115 @@ private fun ClimbingCard(state: AppState, today: LocalDate) {
                     Text(plural(n, "day"), style = T.Subhead, color = Ink.TextMid, textAlign = TextAlign.End, modifier = Modifier.width(64.dp))
                 }
             }
+        }
+    }
+}
+
+// ------------------------------------------------------------------ body weight
+
+@Composable
+private fun BodyWeightCard(state: AppState, today: LocalDate, onLog: (BodyWeight) -> Unit, onDelete: (LocalDate) -> Unit) {
+    val all = state.data.bodyWeights
+    var dialog by remember { mutableStateOf<BodyWeight?>(null) }
+    var range by remember { mutableStateOf("6m") }
+    val since = when (range) { "3m" -> today.minusMonths(3); "6m" -> today.minusMonths(6); "1y" -> today.minusYears(1); else -> LocalDate.MIN }
+    val pts = all.filter { !it.date.isBefore(since) }
+    var sel by remember(pts.size, range) { mutableIntStateOf(pts.lastIndex) }
+
+    if (all.size > 1) Segmented(listOf("3m" to "3 months", "6m" to "6 months", "1y" to "1 year", "all" to "All"), range, { range = it }, Modifier.padding(horizontal = Margin).padding(bottom = 10.dp))
+    Card {
+        val p = pts.getOrNull(sel)
+        if (p == null) {
+            Text(if (all.isEmpty()) "No weigh-ins yet." else "No weigh-ins in this period.", style = T.Subhead, color = Ink.TextMid)
+        } else {
+            val first = pts.first()
+            val diff = p.weightLb - first.weightLb
+            ChartHeader(
+                kicker = if (sel == pts.lastIndex) "Latest · " + p.date.format(dayMonth) else p.date.format(dayMonth),
+                value = fmtNum(p.weightLb) + " lb",
+                detail = if (sel > 0) (if (diff >= 0) "+" else "−") + fmtNum(Math.round(abs(diff) * 10) / 10.0) + " lb since " + first.date.format(dayMonth) else p.notes,
+            )
+            if (pts.size >= 2) {
+                val hi = pts.maxOf { it.weightLb }
+                val lo = pts.minOf { it.weightLb }
+                val pad = ((hi - lo) * 0.2).coerceAtLeast(2.0)
+                val top = hi + pad
+                val bottom = lo - pad
+                // Spaced by date, so gaps between weigh-ins show as gaps.
+                val d0 = pts.first().date.toEpochDay()
+                val days = (pts.last().date.toEpochDay() - d0).coerceAtLeast(1)
+                Canvas(
+                    Modifier.fillMaxWidth().height(130.dp).padding(top = 16.dp, bottom = 4.dp).pointerInput(pts) {
+                        detectTapGestures { o ->
+                            sel = pts.indices.minByOrNull { i -> abs((pts[i].date.toEpochDay() - d0) * size.width / days.toFloat() - o.x) } ?: sel
+                        }
+                    },
+                ) {
+                    fun pt(i: Int) = Offset((pts[i].date.toEpochDay() - d0) * size.width / days, ((top - pts[i].weightLb) / (top - bottom) * size.height).toFloat())
+                    drawLine(Ink.Hairline, Offset(0f, 0f), Offset(size.width, 0f), 1f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f)))
+                    drawLine(Ink.Hairline, Offset(0f, size.height), Offset(size.width, size.height), 1f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f)))
+                    val sx = pt(sel).x
+                    drawLine(Ink.TextDim.copy(alpha = 0.6f), Offset(sx, 0f), Offset(sx, size.height), 1f)
+                    val path = Path().apply { pts.indices.forEach { i -> val q = pt(i); if (i == 0) moveTo(q.x, q.y) else lineTo(q.x, q.y) } }
+                    drawPath(path, Ink.RedBright, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+                    pts.indices.forEach { i ->
+                        val q = pt(i)
+                        val big = i == sel
+                        drawCircle(Ink.Black, (if (big) 7.dp else 5.dp).toPx(), q)
+                        drawCircle(if (big) Ink.Text else Ink.RedBright, (if (big) 5.dp else 3.5.dp).toPx(), q)
+                    }
+                }
+                Row(Modifier.fillMaxWidth()) {
+                    Text(pts.first().date.format(dayMonth), style = T.Caption, color = Ink.TextDim, modifier = Modifier.weight(1f))
+                    Text("${fmtNum(Math.round(lo * 10) / 10.0)} – ${fmtNum(Math.round(hi * 10) / 10.0)} lb", style = T.Caption, color = Ink.TextDim)
+                    Text(pts.last().date.format(dayMonth), style = T.Caption, color = Ink.TextDim, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            PillButton("Log weight", { dialog = BodyWeight(today, all.lastOrNull()?.weightLb ?: 0.0) }, Modifier.weight(1f), style = Btn.Primary, height = 44.dp)
+            if (p != null) PillButton("Edit " + p.date.format(dayMonth), { dialog = p }, Modifier.weight(1f), height = 44.dp)
+        }
+    }
+    SectionFooter("Saved to the sheet's Body Weight tab, one weigh-in per day. The coach chat can add them there too.")
+
+    dialog?.let { d ->
+        WeightDialog(
+            entry = d,
+            existing = all.any { it.date == d.date },
+            today = today,
+            onDismiss = { dialog = null },
+            onSave = { onLog(it); dialog = null },
+            onDelete = { onDelete(d.date); dialog = null },
+        )
+    }
+}
+
+@Composable
+private fun WeightDialog(entry: BodyWeight, existing: Boolean, today: LocalDate, onDismiss: () -> Unit, onSave: (BodyWeight) -> Unit, onDelete: () -> Unit) {
+    var date by remember(entry) { mutableStateOf(entry.date) }
+    var text by remember(entry) { mutableStateOf(if (entry.weightLb > 0) fmtNum(entry.weightLb) else "") }
+    var notes by remember(entry) { mutableStateOf(entry.notes) }
+    val w = text.replace(",", ".").toDoubleOrNull()?.takeIf { it in 50.0..700.0 }
+    BlackDialog(
+        title = if (existing) "Edit weigh-in" else "Log weight",
+        onDismiss = onDismiss,
+        buttons = {
+            if (existing) PillButton("Delete", onDelete, Modifier.weight(1f), height = 46.dp)
+            PillButton("Save", { w?.let { onSave(BodyWeight(date, it, notes.trim())) } }, Modifier.weight(1f), style = Btn.Primary, height = 46.dp, enabled = w != null)
+        },
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                MonthArrow("‹", true) { date = date.minusDays(1) }
+                Text(
+                    if (date == today) "Today" else date.format(DateTimeFormatter.ofPattern("EEE d MMM yyyy")),
+                    style = T.Headline, color = Ink.Text, textAlign = TextAlign.Center, modifier = Modifier.weight(1f),
+                )
+                MonthArrow("›", date < today) { date = date.plusDays(1) }
+            }
+            Field(text, { text = it }, Modifier.fillMaxWidth(), label = "Weight", keyboardType = KeyboardType.Decimal, suffix = "lb")
+            Field(notes, { notes = it }, Modifier.fillMaxWidth(), label = "Notes (optional)")
         }
     }
 }

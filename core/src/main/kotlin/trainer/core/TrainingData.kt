@@ -18,6 +18,7 @@ object Keys {
         Tabs.LOG to listOf("session_id", "exercise", "set"),
         Tabs.ACTIVITIES to listOf("id"),
         Tabs.GYMS to listOf("gym"),
+        Tabs.BODY_WEIGHT to listOf("date"),
     )
 
     fun of(tab: String, row: Row): String? {
@@ -60,6 +61,7 @@ data class TrainingData(
     val sessions: List<Session> by lazy { view(Tabs.SESSIONS).mapNotNull(Session::from) }
     val logs: List<SetLog> by lazy { view(Tabs.LOG).mapNotNull(SetLog::from) }
     val activities: List<Activity> by lazy { view(Tabs.ACTIVITIES).mapNotNull(Activity::from) }
+    val bodyWeights: List<BodyWeight> by lazy { view(Tabs.BODY_WEIGHT).mapNotNull(BodyWeight::from).sortedBy { it.date } }
 
     fun exercise(name: String): Exercise? = exercises.firstOrNull { it.name.equals(name, ignoreCase = true) }
 

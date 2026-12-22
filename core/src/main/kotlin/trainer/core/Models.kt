@@ -257,3 +257,16 @@ data class Activity(
         }
     }
 }
+
+/** One weigh-in from the Body Weight tab. One per day: logging the same date again replaces it. */
+data class BodyWeight(val date: LocalDate, val weightLb: Double, val notes: String = "") {
+    fun toRow(): Row = mapOf("date" to date.toString(), "weight_lb" to fmtNum(weightLb), "notes" to notes)
+
+    companion object {
+        fun from(r: Row): BodyWeight? {
+            val date = r.date("date") ?: return null
+            val w = r.str("weight_lb").replace(",", ".").toDoubleOrNull() ?: return null
+            return BodyWeight(date, w, r.str("notes"))
+        }
+    }
+}
