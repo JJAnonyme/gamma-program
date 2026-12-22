@@ -142,13 +142,14 @@ private fun CalendarCard(state: AppState, today: LocalDate, photoOf: (String) ->
         }
         Spacer(Modifier.height(6.dp))
         Row(Modifier.fillMaxWidth()) {
-            for (d in DayOfWeek.entries) {
+            // Sunday-first, like a wall calendar.
+            for (d in listOf(DayOfWeek.SUNDAY) + DayOfWeek.entries.dropLast(1)) {
                 Text(d.name.take(1), style = T.Caption, color = Ink.TextDim, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
             }
         }
         Spacer(Modifier.height(4.dp))
         val first = month.atDay(1)
-        val lead = first.dayOfWeek.value - 1
+        val lead = first.dayOfWeek.value % 7  // Sunday = 0
         val cells = lead + month.lengthOfMonth()
         for (week in 0 until (cells + 6) / 7) {
             Row(Modifier.fillMaxWidth()) {
