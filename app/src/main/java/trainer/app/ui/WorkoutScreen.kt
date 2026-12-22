@@ -120,6 +120,20 @@ fun WorkoutScreen(repo: Repository, state: AppState, onLeave: () -> Unit) {
         return next?.exercise ?: "done"
     }
 
+    /** A changed weight or rep count applies to the later sets not logged yet (only the part that changed). */
+    fun carryForward(i: Int, fromSet: Int, before: SetPlan, w: Double?, r: Int?) {
+        if (w == before.weightLb && r == before.reps) return
+        val logged = loggedOf(active.items[i].exercise)
+        for (s in fromSet + 1..active.items[i].sets) {
+            if (s in logged) continue
+            val k = "$i:$s"
+            var plan = drafts[k] ?: planFor(i, s)
+            if (w != before.weightLb) plan = plan.copy(weightLb = w)
+            if (r != before.reps) plan = plan.copy(reps = r)
+            drafts[k] = plan
+        }
+    }
+
     fun complete(i: Int, set: Int) {
         val item = active.items[i]
         val p = planFor(i, set)
@@ -175,7 +189,6 @@ fun WorkoutScreen(repo: Repository, state: AppState, onLeave: () -> Unit) {
                             loadType == LoadType.WEIGHT -> "↑ +${fmtNum(ex?.incrementLb ?: Planner.DEFAULT_INCREMENT_LB)} lb"
                             else -> "↑ harder"
                         },
-                        cue = listOf(item.notes, ex?.cues.orEmpty()).filter { it.isNotBlank() }.distinct().joinToString(" "),
                         lastTime = previous[i].takeIf { it.isNotEmpty() }?.let { l ->
                             "Last time, " + l.first().date.format(java.time.format.DateTimeFormatter.ofPattern("EEE d MMM")) + ":  " +
                                 l.joinToString("  ·  ") { s -> (s.weightLb?.let { fmtNum(it) + " × " } ?: "") + (s.reps ?: "—") + unit }
@@ -255,11 +268,7 @@ fun WorkoutScreen(repo: Repository, state: AppState, onLeave: () -> Unit) {
                 onDismiss = { editing = null },
                 onDone = { w, r ->
                     drafts["${e.itemIndex}:${e.set}"] = SetPlan(w, r)
-                    // A new weight usually applies to the remaining sets too.
-                    if (w != p.weightLb) for (s in e.set + 1..item.sets) {
-                        val k = "${e.itemIndex}:$s"
-                        drafts[k] = (drafts[k] ?: planFor(e.itemIndex, s)).copy(weightLb = w)
-                    }
+                    carryForward(e.itemIndex, e.set, p, w, r)
                     editing = null
                 },
             )
@@ -272,7 +281,12 @@ fun WorkoutScreen(repo: Repository, state: AppState, onLeave: () -> Unit) {
             loadType = data.exercise(log.exercise)?.loadType ?: LoadType.WEIGHT,
             step = data.exercise(log.exercise)?.incrementLb ?: Planner.DEFAULT_INCREMENT_LB,
             onDismiss = { logEdit = null },
-            onSave = { w, r -> repo.logSet(log.exercise, log.set, w, r, log.notes); logEdit = null },
+            onSave = { w, r ->
+                repo.logSet(log.exercise, log.set, w, r, log.notes)
+                val i = active.items.indexOfFirst { it.exercise.equals(log.exercise, ignoreCase = true) }
+                if (i >= 0) carryForward(i, log.set, SetPlan(log.weightLb, log.reps), w, r)
+                logEdit = null
+            },
             onDelete = {
                 // Undoing the latest set also cancels the rest it started; undoing an older one doesn't.
                 val latest = mine.maxByOrNull { it.loggedAt }
@@ -461,7 +475,6 @@ private fun ExerciseBlock(
     title: String,
     meta: String,
     tag: String?,
-    cue: String,
     lastTime: String?,
     canRemove: Boolean,
     weightHeader: String,
@@ -502,9 +515,6 @@ private fun ExerciseBlock(
                     }
                 }
             }
-        }
-        if (cue.isNotBlank()) {
-            Text(cue, style = T.Footnote, color = Ink.TextDim, modifier = Modifier.padding(top = 6.dp))
         }
         if (lastTime != null) {
             Text(lastTime, style = T.Footnote.copy(fontWeight = FontWeight.Medium), color = Ink.TextMid, modifier = Modifier.padding(top = 6.dp))
