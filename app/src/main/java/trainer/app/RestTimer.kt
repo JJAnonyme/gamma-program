@@ -10,6 +10,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.media.AudioAttributes
+import android.media.AudioDeviceInfo
 import android.media.AudioFocusRequest
 import android.media.AudioFormat
 import android.media.AudioManager
@@ -324,7 +325,7 @@ object WorkoutNotification {
 }
 
 /**
- * One soft, quick three-note chime: D6 → F#6 → A6, played on the alarm stream. No vibration.
+ * One soft, quick three-note chime: D6 → F#6 → A6. No vibration. Quiet on calls and in headphones (see Route).
  * Synthesized in code (a sine with a faint overtone and a gentle attack), so there is no sound file.
  */
 object Chime {
@@ -360,19 +361,48 @@ object Chime {
         return ShortArray(total) { (out[it] / peak * LOUDNESS * Short.MAX_VALUE).toInt().toShort() }
     }
 
+    /**
+     * Where the chime goes, and how loud:
+     * - on a call: a quiet tick in the call's earpiece or headset, at call volume;
+     * - headphones or Bluetooth: the media stream, so it follows the volume you listen at;
+     * - phone speaker: the alarm stream, so it's heard in the gym even with media muted.
+     */
+    private enum class Route(val usage: Int, val gain: Float) {
+        CALL(AudioAttributes.USAGE_VOICE_COMMUNICATION, 0.2f),
+        HEADPHONES(AudioAttributes.USAGE_MEDIA, 0.45f),
+        SPEAKER(AudioAttributes.USAGE_ALARM, 1f),
+    }
+
+    private val HEADPHONE_TYPES = setOf(
+        AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+        AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
+        AudioDeviceInfo.TYPE_USB_HEADSET, AudioDeviceInfo.TYPE_HEARING_AID,
+        26, // TYPE_BLE_HEADSET (Android 12+)
+    )
+
+    private fun routeOf(am: AudioManager): Route {
+        val inCall = am.mode == AudioManager.MODE_IN_CALL || am.mode == AudioManager.MODE_IN_COMMUNICATION ||
+            am.mode == AudioManager.MODE_RINGTONE
+        if (inCall) return Route.CALL
+        val outs = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+        return if (outs.any { it.type in HEADPHONE_TYPES }) Route.HEADPHONES else Route.SPEAKER
+    }
+
     fun play(context: Context) {
         val app = context.applicationContext
         val pm = app.getSystemService(PowerManager::class.java)
         val wl = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "gammaprogram:chime").apply { acquire(3000) }
+        val am = app.getSystemService(AudioManager::class.java)
+        val route = routeOf(am)
         val attrs = AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_ALARM)
+            .setUsage(route.usage)
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
             .build()
-        val am = app.getSystemService(AudioManager::class.java)
-        val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+        // Never take audio focus during a call; otherwise briefly lower (not pause) any music.
+        val focus = if (route == Route.CALL) null else AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
             .setAudioAttributes(attrs)
             .build()
-        am.requestAudioFocus(focus)
+        focus?.let { am.requestAudioFocus(it) }
         val data = pcm
         val track = AudioTrack.Builder()
             .setAudioAttributes(attrs)
@@ -387,11 +417,12 @@ object Chime {
             .setBufferSizeInBytes(data.size * 2)
             .build()
         track.write(data, 0, data.size)
+        track.setVolume(route.gain)
         track.play()
         Handler(Looper.getMainLooper()).postDelayed({
             runCatching { track.stop() }
             track.release()
-            am.abandonAudioFocusRequest(focus)
+            focus?.let { am.abandonAudioFocusRequest(it) }
             if (wl.isHeld) wl.release()
         }, (LENGTH_S * 1000).toLong() + 150)
     }
