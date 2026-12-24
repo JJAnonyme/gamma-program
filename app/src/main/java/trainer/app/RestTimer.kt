@@ -11,7 +11,6 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
-import android.media.AudioFocusRequest
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioTrack
@@ -398,11 +397,7 @@ object Chime {
             .setUsage(route.usage)
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
             .build()
-        // Never take audio focus during a call; otherwise briefly lower (not pause) any music.
-        val focus = if (route == Route.CALL) null else AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
-            .setAudioAttributes(attrs)
-            .build()
-        focus?.let { am.requestAudioFocus(it) }
+        // No audio focus: the chime plays on top of music or audiobooks without lowering or pausing them.
         val data = pcm
         val track = AudioTrack.Builder()
             .setAudioAttributes(attrs)
@@ -422,7 +417,6 @@ object Chime {
         Handler(Looper.getMainLooper()).postDelayed({
             runCatching { track.stop() }
             track.release()
-            focus?.let { am.abandonAudioFocusRequest(it) }
             if (wl.isHeld) wl.release()
         }, (LENGTH_S * 1000).toLong() + 150)
     }
