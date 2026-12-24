@@ -49,21 +49,105 @@ object Planner {
     }
 
     /**
-     * The next workout in the rotation, whatever day it is: the one after the last workout done.
-     * The rotation is the order of the lifts in Schedule (A Tue, B Fri, C Sun -> A, B, C, A...),
-     * or [fallback] (the Program's workouts) when Schedule has none. Missing a day doesn't skip a workout.
+     * Pick today's workout from all of them, not just the next letter.
+     *
+     * Each workout starts from how long ago it was last done (longest wins, so a missed one comes back).
+     * Then it loses points for:
+     *  - muscles trained hard in the last 2 days (from the Log and the Exercises tab's muscle_group);
+     *  - legs before ultimate: ultimate on tomorrow's Schedule, or today's not played yet (strong);
+     *  - legs right after ultimate logged yesterday, from the app or Strava (light);
+     *  - back after climbing yesterday (light);
+     *  - regions named in an active Injury Watch issue (light).
+     * It's only a suggestion: every other workout stays one tap away.
      */
-    fun suggest(today: LocalDate, schedule: List<ScheduleRow>, sessions: List<Session>, fallback: List<String> = emptyList()): Suggestion {
-        val rotation = liftSlots(schedule).map { it.workout }.distinctBy { it.lowercase() }.ifEmpty { fallback }
+    fun suggest(data: TrainingData, today: LocalDate): Suggestion {
+        val rotation = liftSlots(data.schedule).map { it.workout }.distinctBy { it.lowercase() }.ifEmpty { data.workoutNames }
         if (rotation.isEmpty()) return Suggestion(null, "No workouts in the program")
-        val last = sessions
-            .filter { s -> !s.date.isAfter(today) && rotation.any { it.equals(s.workout, ignoreCase = true) } }
-            .maxWithOrNull(compareBy<Session>({ it.date }, { it.id }))
-            ?: return Suggestion(rotation.first(), "Next workout")
-        val i = rotation.indexOfFirst { it.equals(last.workout, ignoreCase = true) }
-        val next = rotation[(i + 1) % rotation.size]
-        val reason = if (last.date == today) "Trained today · next time" else "Next workout · after ${last.workout} on ${dayShort(last.date.dayOfWeek)} ${last.date.dayOfMonth}"
-        return Suggestion(next, reason)
+        val doneToday = data.sessions.any { it.date == today && rotation.any { w -> w.equals(it.workout, true) } }
+        // Already trained today: suggest for tomorrow, counting today's work as recent.
+        val day = if (doneToday) today.plusDays(1) else today
+        val picks = rotation.mapIndexed { i, w -> score(data, w, day, rotation, i) }
+        val natural = picks.maxWith(compareBy<Pick>({ it.base }, { -it.order }))
+        val best = picks.maxWith(compareBy<Pick>({ it.score }, { it.base }, { -it.order }))
+        val prefix = if (doneToday) "Trained today · next time" else "Next workout"
+        val reason = when {
+            best.workout != natural.workout && natural.why != null -> "${natural.workout} ${natural.why}"
+            best.last != null -> "$prefix · ${best.workout} last done ${dayShort(best.last.dayOfWeek)} ${best.last.dayOfMonth}"
+            else -> prefix
+        }
+        return Suggestion(best.workout, if (doneToday && best.workout != natural.workout) "Trained today · $reason" else reason)
+    }
+
+    private class Pick(val workout: String, val base: Double, val score: Double, val order: Int, val last: LocalDate?, val why: String?)
+
+    private val INJURY_REGIONS = mapOf(
+        "shoulder" to "Shoulders", "rotator" to "Shoulders", "elbow" to "Arms", "wrist" to "Arms", "bicep" to "Arms",
+        "tricep" to "Arms", "knee" to "Legs", "shin" to "Legs", "calf" to "Legs", "ankle" to "Legs", "toe" to "Legs",
+        "hamstring" to "Legs", "quad" to "Legs", "hip" to "Legs", "back" to "Back", "chest" to "Chest", "pec" to "Chest",
+    )
+
+    private fun score(data: TrainingData, w: String, day: LocalDate, rotation: List<String>, i: Int): Pick {
+        val last = data.sessions.filter { it.workout.equals(w, true) && it.date < day }.maxOfOrNull { it.date }
+        // Never done: as overdue as can be. Order breaks ties (A before B before C).
+        val base = last?.let { java.time.temporal.ChronoUnit.DAYS.between(it, day).toDouble().coerceAtMost(21.0) } ?: 22.0
+        val share = regionShare(data, w, day)
+        val penalties = mutableListOf<Pair<Double, String>>()
+
+        // Recent work: yesterday counts fully, the day before half.
+        val y = day.minusDays(1)
+        val recentRegions = Muscles.REGIONS.associateWith { r ->
+            Muscles.breakdown(data.logs, data.exercises, y, y).regions[r]!! +
+                0.5 * Muscles.breakdown(data.logs, data.exercises, day.minusDays(2), day.minusDays(2)).regions[r]!! +
+                Muscles.breakdown(data.logs, data.exercises, day, day).regions[r]!!
+        }
+        val overlap = share.entries.sumOf { (r, f) -> f * minOf(1.0, (recentRegions[r] ?: 0.0) / 6.0) }
+        if (overlap > 0.05) penalties += 8 * overlap to "hits muscles you trained recently"
+
+        // Big leg muscles only: calf, shin and adductor work is light enough before a game.
+        val legs = muscleShare(data, w, day, setOf("quads", "hamstrings", "glutes"))
+        val anyLegs = share["Legs"] ?: 0.0
+        val sports = data.activities.filter { it.sport.contains("ultimate") || it.sport.contains("frisbee") }
+        val ultimateTomorrow = data.schedule.any { it.activity == "ultimate" && !it.optional && it.day == day.plusDays(1).dayOfWeek }
+        val ultimateTodayAhead = data.schedule.any { it.activity == "ultimate" && !it.optional && it.day == day.dayOfWeek } &&
+            sports.none { it.date == day }
+        if (ultimateTomorrow) penalties += 20 * legs to "would load your legs before ultimate tomorrow"
+        else if (ultimateTodayAhead) penalties += 20 * legs to "would load your legs before ultimate today"
+        if (sports.any { it.date == y }) penalties += 2.5 * anyLegs to "is legs right after ultimate"
+
+        val climbedYesterday = Climbing.days(data.activities, data.sessions).any { it.date == y }
+        if (climbedYesterday) penalties += 4 * (share["Back"] ?: 0.0) to "is heavy on back after climbing yesterday"
+
+        val injured = data.view(Tabs.INJURIES).filter { it.str("status").equals("active", true) }
+            .flatMap { row -> INJURY_REGIONS.filterKeys { row.str("issue").contains(it, true) }.values }.toSet()
+        val hurt = injured.sumOf { share[it] ?: 0.0 }
+        if (hurt > 0.05) penalties += 3 * hurt to "loads an area on Injury Watch"
+
+        val total = penalties.sumOf { it.first }
+        val why = penalties.maxByOrNull { it.first }?.takeIf { it.first >= 1.0 }?.second
+        return Pick(w, base, base - total, i, last, why)
+    }
+
+    /** Fraction of a workout's sets whose muscles include any of [muscles] (lowercase). */
+    private fun muscleShare(data: TrainingData, w: String, day: LocalDate, muscles: Set<String>): Double {
+        val rows = workoutRows(data.program, w, day)
+        val total = rows.sumOf { it.sets }.coerceAtLeast(1)
+        val hit = rows.filter { r -> Muscles.parts(data.exercise(r.exercise)?.muscleGroup ?: "").any { it.lowercase() in muscles } }.sumOf { it.sets }
+        return hit.toDouble() / total
+    }
+
+    /** Fraction of a workout's sets in each region (first muscle a full set, the rest half). */
+    private fun regionShare(data: TrainingData, w: String, day: LocalDate): Map<String, Double> {
+        val counts = mutableMapOf<String, Double>()
+        for (row in workoutRows(data.program, w, day)) {
+            val parts = Muscles.parts(data.exercise(row.exercise)?.muscleGroup ?: continue)
+            val seen = mutableSetOf<String>()
+            parts.forEachIndexed { k, m ->
+                val r = Muscles.region(m) ?: return@forEachIndexed
+                if (seen.add(r)) counts[r] = (counts[r] ?: 0.0) + row.sets * (if (k == 0) 1.0 else 0.5)
+            }
+        }
+        val total = counts.values.sum().coerceAtLeast(1e-9)
+        return counts.mapValues { it.value / total }
     }
 
     fun dayShort(d: DayOfWeek) = d.name.take(1) + d.name.substring(1, 3).lowercase()

@@ -51,7 +51,7 @@ private fun estimateMinutes(rows: List<ProgramRow>, data: TrainingData): Int {
 fun TodayScreen(repo: Repository, state: AppState, onOpenWorkout: () -> Unit) {
     val data = state.data
     val today = LocalDate.now()
-    val suggestion = Planner.suggest(today, data.schedule, data.sessions, data.workoutNames)
+    val suggestion = Planner.suggest(data, today)
     var gym by remember(state.settings.lastGym) { mutableStateOf(state.settings.lastGym) }
     var logging by remember { mutableStateOf<String?>(null) } // sport to start the dialog on
     var located by remember { mutableStateOf(false) }
