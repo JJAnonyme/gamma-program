@@ -1,5 +1,7 @@
 package trainer.app.ui
 
+import trainer.app.climbingOn
+import trainer.app.activitiesOn
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -242,7 +244,7 @@ fun WorkoutScreen(repo: Repository, state: AppState, onLeave: () -> Unit) {
         prToast?.let { msg ->
             Row(
                 Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 70.dp, start = 16.dp, end = 16.dp)
-                    .background(Ink.Black, Pill).border(1.dp, Ink.RedBright, Pill).padding(horizontal = 16.dp, vertical = 10.dp),
+                    .background(Ink.SurfaceHi, Pill).padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 PrBadge()
@@ -319,6 +321,7 @@ fun WorkoutScreen(repo: Repository, state: AppState, onLeave: () -> Unit) {
             status = active.status(logs),
             climbGyms = data.gyms.filter { it.forClimbing }.map { it.name },
             defaultClimbGym = data.gyms.firstOrNull { it.name == active.gym && it.forClimbing }?.name ?: state.settings.lastClimbGym,
+            showClimbing = state.climbingOn,
             stravaConnected = state.strava?.connected == true,
             stravaDefault = state.settings.postToStrava,
             onDismiss = { finishing = false },
@@ -388,7 +391,7 @@ private fun lastWorkoutLine(data: trainer.core.TrainingData, active: ActiveSessi
 @Composable
 fun PrBadge() {
     Box(Modifier.background(Ink.RedBright, Pill).padding(horizontal = 7.dp, vertical = 1.dp)) {
-        Text("PR", style = T.Caption.copy(fontWeight = FontWeight.Bold), color = Ink.Black)
+        Text("PR", style = T.Caption.copy(fontWeight = FontWeight.Bold), color = Color.White)
     }
 }
 
@@ -400,10 +403,9 @@ fun GymPills(names: List<String>, selected: String, onSelect: (String) -> Unit, 
             val on = n == selected
             Pressable(
                 { onSelect(n) }, Modifier.height(36.dp), shape = Pill,
-                border = if (on) (if (climbing) Ink.Blue else Ink.RedBright) else Ink.RedFaint,
-                borderWidth = if (on) 1.5.dp else 1.dp,
+                fill = if (on) (if (climbing) Ink.Blue else Ink.Text) else Ink.Surface,
             ) {
-                Text(n, style = T.Subhead.copy(fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal), color = if (on) Ink.Text else Ink.TextMid, modifier = Modifier.padding(horizontal = 14.dp))
+                Text(n, style = T.Subhead.copy(fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal), color = if (on) Ink.Black else Ink.TextMid, modifier = Modifier.padding(horizontal = 14.dp))
             }
         }
     }
@@ -497,16 +499,15 @@ private fun ExerciseBlock(
                 }
             }
             Box {
-                Pressable({ menu = true }, Modifier.size(36.dp), shape = CircleShape, border = Ink.Hairline) {
+                Pressable({ menu = true }, Modifier.size(36.dp), shape = CircleShape, fill = Color.Transparent) {
                     Text("···", style = T.Headline, color = Ink.TextMid)
                 }
                 DropdownMenu(
                     expanded = menu,
                     onDismissRequest = { menu = false },
-                    modifier = Modifier.background(Ink.Black),
+                    modifier = Modifier.background(Ink.Surface),
                     shape = Rounded,
-                    containerColor = Ink.Black,
-                    border = androidx.compose.foundation.BorderStroke(1.dp, Ink.Red),
+                    containerColor = Ink.Surface,
                 ) {
                     val entries = listOf("swap" to "Swap exercise", "add_set" to "Add set", "remove_set" to "Remove last set", "up" to "Move up", "down" to "Move down") +
                         (if (canRemove) listOf("remove" to "Remove exercise") else emptyList())
@@ -559,10 +560,11 @@ private fun SetRow(
         isNext -> Ink.Text
         else -> Ink.TextMid
     }
-    val cellBorder = when {
+    // Values to fill in sit on grey; the next set's are a shade lighter; logged ones are plain text.
+    val cellFill = when {
         done -> Color.Transparent
-        isNext -> Ink.Red
-        else -> Ink.RedFaint
+        isNext -> Ink.SurfaceHi
+        else -> Ink.Surface
     }
     Row(Modifier.fillMaxWidth().height(52.dp), verticalAlignment = Alignment.CenterVertically) {
         Text("$set", style = T.Headline, color = if (isNext) Ink.Text else Ink.TextDim, modifier = Modifier.width(Cols.Set))
@@ -582,12 +584,12 @@ private fun SetRow(
         if (loadType == LoadType.TIME) {
             Spacer(Modifier.width(Cols.Weight))
         } else {
-            Pressable(onWeight, Modifier.width(Cols.Weight).height(38.dp), shape = RoundedCornerShape(10.dp), border = cellBorder) {
+            Pressable(onWeight, Modifier.width(Cols.Weight).height(38.dp), shape = RoundedCornerShape(10.dp), fill = cellFill) {
                 Text(wText, style = T.Headline.copy(fontWeight = if (isNext) FontWeight.SemiBold else FontWeight.Medium), color = valueColor)
             }
         }
         Spacer(Modifier.width(Cols.Gap))
-        Pressable(onReps, Modifier.width(Cols.Reps).height(38.dp), shape = RoundedCornerShape(10.dp), border = cellBorder) {
+        Pressable(onReps, Modifier.width(Cols.Reps).height(38.dp), shape = RoundedCornerShape(10.dp), fill = cellFill) {
             Text(reps?.toString() ?: "—", style = T.Headline.copy(fontWeight = if (isNext) FontWeight.SemiBold else FontWeight.Medium), color = valueColor)
         }
         Spacer(Modifier.width(Cols.Gap))
@@ -597,26 +599,25 @@ private fun SetRow(
     }
 }
 
-/** Done: bright thick ring and bright tick. Next: normal ring. Later: faint ring. */
+/** Done: filled red with a white tick. Next: light grey. Later: dark grey. */
 @Composable
 private fun CheckCircle(done: Boolean, active: Boolean, onClick: () -> Unit) {
     Pressable(
         onClick,
         Modifier.size(38.dp),
         shape = CircleShape,
-        border = when {
-            done -> Ink.RedBright
-            active -> Ink.Red
-            else -> Ink.RedFaint
+        fill = when {
+            done -> Ink.Accent
+            active -> Ink.SurfaceHi
+            else -> Ink.Surface
         },
-        borderWidth = if (done) 2.dp else 1.dp,
     ) {
         Icon(
             Icons.Default.Check,
             if (done) "Done" else "Mark done",
             tint = when {
-                done -> Ink.Text
-                active -> Ink.TextMid
+                done -> Color.White
+                active -> Ink.Text
                 else -> Ink.TextDim
             },
             modifier = Modifier.size(20.dp),
@@ -640,7 +641,7 @@ fun RestBar(endsAt: Long, totalSec: Int, label: String, modifier: Modifier, inse
     // Floating card above the content, like an iOS mini player.
     Column(
         (if (insetForNavBar) modifier.navigationBarsPadding() else modifier).padding(horizontal = 12.dp, vertical = 10.dp).fillMaxWidth()
-            .background(Ink.Black, shape).border(1.dp, Ink.Red, shape)
+            .background(Color(0xFF141414), shape)
             .let { m -> if (onOpen != null) m.clip(shape).clickable(onClick = onOpen) else m },
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 18.dp, end = 12.dp, top = 12.dp, bottom = 10.dp)) {
@@ -735,6 +736,7 @@ private fun FinishDialog(
     status: String,
     climbGyms: List<String>,
     defaultClimbGym: String,
+    showClimbing: Boolean,
     stravaConnected: Boolean,
     stravaDefault: Boolean,
     onDismiss: () -> Unit,
@@ -764,10 +766,12 @@ private fun FinishDialog(
                 Text("Discard this empty session?", style = T.Subhead, color = Ink.TextMid, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
             } else {
                 if (status == "partial") Text("Some sets weren't done. It'll be saved as a partial session.", style = T.Subhead, color = Ink.TextMid, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
-                Text("Climbing today", style = T.Footnote, color = Ink.TextDim)
-                Segmented(listOf("none" to "No", "before" to "Before", "after" to "After"), climbing, { climbing = it })
-                if (climbing != "none" && climbGyms.isNotEmpty()) {
-                    GymPills(climbGyms, climbGym, { climbGym = it }, climbing = true)
+                if (showClimbing) {
+                    Text("Climbing today", style = T.Footnote, color = Ink.TextDim)
+                    Segmented(listOf("none" to "No", "before" to "Before", "after" to "After"), climbing, { climbing = it })
+                    if (climbing != "none" && climbGyms.isNotEmpty()) {
+                        GymPills(climbGyms, climbGym, { climbGym = it }, climbing = true)
+                    }
                 }
                 Field(notes, { notes = it }, Modifier.fillMaxWidth(), label = "Notes: energy, pain, anything", singleLine = false, minLines = 2)
                 PhotoPicker(photo, onPick = {
@@ -787,7 +791,7 @@ fun SwitchRow(label: String, on: Boolean, onChange: (Boolean) -> Unit) {
             checked = on, onCheckedChange = onChange,
             colors = androidx.compose.material3.SwitchDefaults.colors(
                 checkedThumbColor = Ink.Text, checkedTrackColor = Ink.RedBright, checkedBorderColor = Ink.RedBright,
-                uncheckedThumbColor = Ink.TextDim, uncheckedTrackColor = Ink.Black, uncheckedBorderColor = Ink.RedFaint,
+                uncheckedThumbColor = Ink.TextDim, uncheckedTrackColor = Ink.Surface, uncheckedBorderColor = Ink.Line,
             ),
         )
     }

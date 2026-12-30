@@ -70,7 +70,7 @@ fun Keypad(onKey: (String) -> Unit, decimals: Boolean, modifier: Modifier = Modi
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 row.forEach { k ->
                     if (k.isEmpty()) Spacer(Modifier.weight(1f).height(56.dp))
-                    else Pressable({ onKey(k) }, Modifier.weight(1f).height(54.dp), border = Ink.Hairline) {
+                    else Pressable({ onKey(k) }, Modifier.weight(1f).height(54.dp)) {
                         Text(k, style = T.Title2.copy(fontWeight = FontWeight.Normal), color = Ink.Text)
                     }
                 }
@@ -79,13 +79,13 @@ fun Keypad(onKey: (String) -> Unit, decimals: Boolean, modifier: Modifier = Modi
     }
 }
 
-/** Big read-out of a value, outlined brighter when it's the one being typed. */
+/** Big read-out of a value, lighter when it's the one being typed. */
 @Composable
 fun ValueReadout(label: String, text: String, unit: String, active: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     Pressable(
         onClick, modifier.height(76.dp),
-        border = if (active) Ink.RedBright else Ink.RedFaint,
-        borderWidth = if (active) 1.5.dp else 1.dp,
+        fill = if (active) Ink.SurfaceHi else Ink.Surface,
+        border = if (active) Ink.TextDim else androidx.compose.ui.graphics.Color.Transparent,
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(label.uppercase(), style = T.Caption.copy(letterSpacing = 0.8.sp), color = Ink.TextDim)
@@ -110,8 +110,7 @@ fun BottomPanel(onDismiss: () -> Unit, content: @Composable () -> Unit) {
         val shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
         Column(
             Modifier.fillMaxWidth()
-                .background(Ink.Black, shape)
-                .border(1.dp, Ink.Red, shape)
+                .background(androidx.compose.ui.graphics.Color(0xFF101010), shape)
                 // Swallow taps so they don't close the panel.
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
                 .navigationBarsPadding()

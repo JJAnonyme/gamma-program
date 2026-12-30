@@ -54,8 +54,8 @@ object Planner {
      * Each workout starts from how long ago it was last done (longest wins, so a missed one comes back).
      * Then it loses points for:
      *  - muscles trained hard in the last 2 days (from the Log and the Exercises tab's muscle_group);
-     *  - legs before ultimate: ultimate on tomorrow's Schedule, or today's not played yet (strong);
-     *  - legs right after ultimate logged yesterday, from the app or Strava (light);
+     *  - legs before a game: a sport on tomorrow's Schedule, or today's not played yet (strong);
+     *  - legs right after a sport logged yesterday, from the app or Strava (light);
      *  - back after climbing yesterday (light);
      *  - regions named in an active Injury Watch issue (light).
      * It's only a suggestion: every other workout stays one tap away.
@@ -79,6 +79,11 @@ object Planner {
     }
 
     private class Pick(val workout: String, val base: Double, val score: Double, val order: Int, val last: LocalDate?, val why: String?)
+
+    private val NOT_GAMES = setOf("lift", "climb", "climbing", "rest", "conditioning", "cardio", "mobility", "yoga", "")
+
+    /** Leg-heavy sports that count as "yesterday's game" even when they're not on the Schedule (e.g. from Strava). */
+    private val LEG_SPORTS = setOf("ultimate", "frisbee", "soccer", "football", "basketball", "rugby", "hockey", "tennis", "volleyball", "run", "running", "squash", "badminton")
 
     private val INJURY_REGIONS = mapOf(
         "shoulder" to "Shoulders", "rotator" to "Shoulders", "elbow" to "Arms", "wrist" to "Arms", "bicep" to "Arms",
@@ -106,13 +111,17 @@ object Planner {
         // Big leg muscles only: calf, shin and adductor work is light enough before a game.
         val legs = muscleShare(data, w, day, setOf("quads", "hamstrings", "glutes"))
         val anyLegs = share["Legs"] ?: 0.0
-        val sports = data.activities.filter { it.sport.contains("ultimate") || it.sport.contains("frisbee") }
-        val ultimateTomorrow = data.schedule.any { it.activity == "ultimate" && !it.optional && it.day == day.plusDays(1).dayOfWeek }
-        val ultimateTodayAhead = data.schedule.any { it.activity == "ultimate" && !it.optional && it.day == day.dayOfWeek } &&
-            sports.none { it.date == day }
-        if (ultimateTomorrow) penalties += 20 * legs to "would load your legs before ultimate tomorrow"
-        else if (ultimateTodayAhead) penalties += 20 * legs to "would load your legs before ultimate today"
-        if (sports.any { it.date == y }) penalties += 2.5 * anyLegs to "is legs right after ultimate"
+        // A "game" is any Schedule activity that isn't lifting, climbing, conditioning or rest (ultimate, soccer…).
+        val games = data.schedule.filter { !it.optional && it.activity.lowercase() !in NOT_GAMES }
+        fun played(day: LocalDate, sport: String) = data.activities.any { it.date == day && it.sport.equals(sport, true) }
+        val tomorrowGame = games.firstOrNull { it.day == day.plusDays(1).dayOfWeek }
+        val todayGame = games.firstOrNull { it.day == day.dayOfWeek && !played(day, it.activity) }
+        if (tomorrowGame != null) penalties += 20 * legs to "would load your legs before ${tomorrowGame.activity.lowercase()} tomorrow"
+        else if (todayGame != null) penalties += 20 * legs to "would load your legs before ${todayGame.activity.lowercase()} today"
+        val gameNames = games.map { it.activity.lowercase() }.toSet() + LEG_SPORTS
+        data.activities.firstOrNull { it.date == y && it.sport.lowercase() in gameNames }?.let {
+            penalties += 2.5 * anyLegs to "is legs right after ${it.sport.lowercase()}"
+        }
 
         val climbedYesterday = Climbing.days(data.activities, data.sessions).any { it.date == y }
         if (climbedYesterday) penalties += 4 * (share["Back"] ?: 0.0) to "is heavy on back after climbing yesterday"

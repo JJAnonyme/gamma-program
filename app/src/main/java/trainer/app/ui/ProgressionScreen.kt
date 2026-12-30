@@ -1,5 +1,7 @@
 package trainer.app.ui
 
+import trainer.app.climbingOn
+import trainer.app.activitiesOn
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -77,6 +79,7 @@ fun ProgressionScreen(
     photoOf: (String) -> java.io.File? = { null },
     onLogWeight: (BodyWeight) -> Unit = {},
     onDeleteWeight: (LocalDate) -> Unit = {},
+    scroll: androidx.compose.foundation.ScrollState = rememberScrollState(),
 ) {
     val data = state.data
     val sessions = data.sessions
@@ -85,17 +88,21 @@ fun ProgressionScreen(
     val streak = Progress.weekStreak(sessions, today)
     val thisMonth = sessions.count { YearMonth.from(it.date) == YearMonth.from(today) }
 
-    Column(Modifier.fillMaxSize().background(Ink.Black).verticalScroll(rememberScrollState()).padding(bottom = 40.dp)) {
-        LargeTitle("Progression")
+    var weightDialog by remember { mutableStateOf<BodyWeight?>(null) }
+    Column(Modifier.fillMaxSize().background(Ink.Black).verticalScroll(scroll).padding(bottom = 40.dp)) {
+        Row(verticalAlignment = Alignment.Bottom) {
+            Box(Modifier.weight(1f)) { LargeTitle("Progression") }
+            PillButton(
+                "Log weight", { weightDialog = BodyWeight(today, data.bodyWeights.lastOrNull()?.weightLb ?: 0.0) },
+                Modifier.padding(end = Margin, bottom = 10.dp), height = 38.dp,
+            )
+        }
 
         Row(Modifier.padding(horizontal = Margin).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             StatTile("$thisWeek/$planned", "This week", Modifier.weight(1f))
             StatTile(streak.toString(), "Week streak", Modifier.weight(1f))
             StatTile(thisMonth.toString(), "This month", Modifier.weight(1f))
         }
-
-        SectionHeader("Consistency")
-        CalendarCard(state, today, photoOf)
 
         SectionHeader("Weekly volume")
         WeeklyVolumeCard(state, today)
@@ -107,147 +114,38 @@ fun ProgressionScreen(
         SectionHeader("Muscles")
         MusclesCard(state, today)
 
-        SectionHeader("Climbing")
-        ClimbingCard(state, today)
+        if (state.climbingOn) {
+            SectionHeader("Climbing")
+            ClimbingCard(state, today)
+        }
 
         SectionHeader("Body weight")
-        BodyWeightCard(state, today, onLogWeight, onDeleteWeight)
+        BodyWeightCard(state, today) { weightDialog = it }
+    }
+
+    weightDialog?.let { d ->
+        WeightDialog(
+            entry = d,
+            existing = data.bodyWeights.any { it.date == d.date },
+            today = today,
+            onDismiss = { weightDialog = null },
+            onSave = { onLogWeight(it); weightDialog = null },
+            onDelete = { onDeleteWeight(d.date); weightDialog = null },
+        )
     }
 }
 
 @Composable
 private fun StatTile(value: String, label: String, modifier: Modifier, accent: androidx.compose.ui.graphics.Color = Ink.RedFaint) {
-    Column(modifier.border(1.dp, accent, Rounded).padding(horizontal = 14.dp, vertical = 12.dp)) {
-        Text(value, style = T.Title2.copy(fontWeight = FontWeight.SemiBold), color = Ink.Text, maxLines = 1)
+    Column(modifier.padding(vertical = 6.dp)) {
+        Text(value, style = T.Title.copy(fontWeight = FontWeight.SemiBold), color = Ink.Text, maxLines = 1)
         Text(label, style = T.Footnote, color = Ink.TextDim, maxLines = 1)
     }
 }
 
 @Composable
 private fun Card(content: @Composable () -> Unit) {
-    Column(Modifier.padding(horizontal = Margin).fillMaxWidth().border(1.dp, Ink.RedFaint, Rounded).padding(16.dp)) { content() }
-}
-
-// ------------------------------------------------------------------ calendar
-
-@Composable
-private fun CalendarCard(state: AppState, today: LocalDate, photoOf: (String) -> java.io.File?) {
-    // Diary photos: the first photo of each day, from its workouts and activities.
-    val keysByDay = remember(state.data) {
-        (state.data.sessions.map { it.date to it.id } + state.data.activities.map { it.date to it.id }).groupBy({ it.first }, { it.second })
-    }
-    fun photoFile(d: LocalDate) = keysByDay[d]?.firstNotNullOfOrNull { photoOf(it) }
-    var month by remember { mutableStateOf(YearMonth.from(today)) }
-    var picked by remember { mutableStateOf<LocalDate?>(null) }
-    val climbDays = Climbing.days(state.data.activities, state.data.sessions).map { it.date }.toSet()
-    val marks = Progress.calendar(month, state.data.sessions, state.data.activities).toMutableMap().also { m ->
-        climbDays.filter { YearMonth.from(it) == month }.forEach { d ->
-            val cur = m[d] ?: DayMark(false, emptyList())
-            if ("climbing" !in cur.activities) m[d] = cur.copy(activities = cur.activities + "climbing")
-        }
-    }
-    Card {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(month.format(DateTimeFormatter.ofPattern("MMMM yyyy")), style = T.Headline, color = Ink.Text, modifier = Modifier.weight(1f))
-            MonthArrow("‹", true) { month = month.minusMonths(1); picked = null }
-            MonthArrow("›", month < YearMonth.from(today)) { month = month.plusMonths(1); picked = null }
-        }
-        Spacer(Modifier.height(6.dp))
-        Row(Modifier.fillMaxWidth()) {
-            // Sunday-first, like a wall calendar.
-            for (d in listOf(DayOfWeek.SUNDAY) + DayOfWeek.entries.dropLast(1)) {
-                Text(d.name.take(1), style = T.Caption, color = Ink.TextDim, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
-            }
-        }
-        Spacer(Modifier.height(4.dp))
-        val first = month.atDay(1)
-        val lead = first.dayOfWeek.value % 7  // Sunday = 0
-        val cells = lead + month.lengthOfMonth()
-        for (week in 0 until (cells + 6) / 7) {
-            Row(Modifier.fillMaxWidth()) {
-                for (col in 0 until 7) {
-                    val i = week * 7 + col - lead
-                    Box(Modifier.weight(1f).aspectRatio(1f), contentAlignment = Alignment.Center) {
-                        if (i in 0 until month.lengthOfMonth()) {
-                            val date = first.plusDays(i.toLong())
-                            DayCell(date, marks[date], date == today, date.isAfter(today), date == picked, photoFile(date)) { picked = if (picked == date) null else date }
-                        }
-                    }
-                }
-            }
-        }
-        Spacer(Modifier.height(10.dp))
-        val p = picked
-        if (p != null) {
-            val bits = state.data.sessions.filter { it.date == p }.map { "Workout ${it.workout}" } +
-                state.data.activities.filter { it.date == p }.map { a -> a.sport.replaceFirstChar { it.uppercase() } + (a.durationMin?.let { " $it min" } ?: "") }
-            Text(
-                p.format(DateTimeFormatter.ofPattern("EEEE d MMMM")) + " · " + (bits.joinToString(", ").ifBlank { "Rest" }),
-                style = T.Footnote, color = Ink.TextMid,
-            )
-            val big = photoFile(p)?.let { f -> remember(f.path) { trainer.app.Photos.thumbnail(f.path, 900)?.asImageBitmap() } }
-            if (big != null) androidx.compose.foundation.Image(
-                big, null, Modifier.padding(top = 10.dp).fillMaxWidth().aspectRatio(4f / 3f).clip(Rounded),
-                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-            )
-        } else {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(10.dp).clip(CircleShape).background(Ink.Red))
-                Text("Workout", style = T.Footnote, color = Ink.TextMid, modifier = Modifier.padding(start = 6.dp, end = 16.dp))
-                Box(Modifier.size(10.dp).border(2.dp, Ink.Blue, CircleShape))
-                Text("Climbing", style = T.Footnote, color = Ink.TextMid, modifier = Modifier.padding(start = 6.dp, end = 16.dp))
-                Box(Modifier.size(10.dp).border(1.5.dp, Ink.RedBright, CircleShape))
-                Text("Ultimate, cardio", style = T.Footnote, color = Ink.TextMid, modifier = Modifier.padding(start = 6.dp))
-            }
-        }
-    }
-}
-
-@Composable
-private fun MonthArrow(symbol: String, enabled: Boolean, onClick: () -> Unit) {
-    Box(
-        Modifier.size(44.dp).clip(CircleShape).clickable(enabled = enabled, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(symbol, style = T.Title2, color = if (enabled) Ink.Text else Ink.TextDim.copy(alpha = 0.4f))
-    }
-}
-
-@Composable
-private fun DayCell(date: LocalDate, mark: DayMark?, isToday: Boolean, future: Boolean, picked: Boolean, photo: java.io.File?, onClick: () -> Unit) {
-    val lift = mark?.lift == true
-    val climb = mark?.activities?.contains("climbing") == true
-    val other = mark?.activities?.any { it != "climbing" } == true
-    val activity = climb || other
-    var m = Modifier.size(36.dp).clip(CircleShape)
-    if (lift) m = m.background(Ink.Red)
-    // Climbing gets the blue ring; when both, blue wins (red is already the fill or shown by "other").
-    if (climb) m = m.border(2.dp, Ink.Blue, CircleShape)
-    else if (other) m = m.border(1.5.dp, Ink.RedBright, CircleShape)
-    if (picked && !activity) m = m.border(1.dp, Ink.TextMid, CircleShape)
-    Box(
-        m.clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, enabled = !future, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        // A tiny round photo under the day number, dimmed so the number stays readable.
-        val thumb = photo?.let { f -> remember(f.path) { trainer.app.Photos.thumbnail(f.path, 96)?.asImageBitmap() } }
-        if (thumb != null) {
-            androidx.compose.foundation.Image(thumb, null, Modifier.fillMaxSize().padding(2.dp).clip(CircleShape), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
-            Box(Modifier.fillMaxSize().padding(2.dp).clip(CircleShape).background(Ink.Black.copy(alpha = 0.45f)))
-        }
-        Text(
-            date.dayOfMonth.toString(),
-            style = T.Subhead.copy(fontWeight = if (isToday || lift) FontWeight.SemiBold else FontWeight.Normal),
-            color = when {
-                lift -> Ink.Text
-                future -> Ink.TextDim.copy(alpha = 0.5f)
-                isToday -> Ink.Text
-                activity -> Ink.Text
-                else -> Ink.TextDim
-            },
-        )
-        if (isToday) Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp).size(4.dp).clip(CircleShape).background(if (lift) Ink.Text else Ink.RedBright))
-    }
+    Column(Modifier.padding(horizontal = Margin).padding(top = 6.dp).fillMaxWidth()) { content() }
 }
 
 // ------------------------------------------------------------------ weekly volume
@@ -367,12 +265,12 @@ private fun WorkoutTrendCard(state: AppState) {
             val sx = pt(sel).x
             drawLine(Ink.TextDim.copy(alpha = 0.6f), Offset(sx, 0f), Offset(sx, size.height), 1f)
             val path = Path().apply { trend.indices.forEach { i -> val p = pt(i); if (i == 0) moveTo(p.x, p.y) else lineTo(p.x, p.y) } }
-            drawPath(path, Ink.RedBright, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+            drawPath(path, Ink.TextMid, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
             trend.indices.forEach { i ->
                 val p = pt(i)
                 val big = i == sel
                 drawCircle(Ink.Black, (if (big) 7.dp else 5.dp).toPx(), p)
-                drawCircle(if (big) Ink.Text else Ink.RedBright, (if (big) 5.dp else 3.5.dp).toPx(), p)
+                drawCircle(if (big) Ink.Accent else Ink.TextMid, (if (big) 5.dp else 3.5.dp).toPx(), p)
             }
         }
         Row(Modifier.fillMaxWidth()) {
@@ -494,9 +392,8 @@ private fun ClimbingCard(state: AppState, today: LocalDate) {
 // ------------------------------------------------------------------ body weight
 
 @Composable
-private fun BodyWeightCard(state: AppState, today: LocalDate, onLog: (BodyWeight) -> Unit, onDelete: (LocalDate) -> Unit) {
+private fun BodyWeightCard(state: AppState, today: LocalDate, onOpen: (BodyWeight) -> Unit) {
     val all = state.data.bodyWeights
-    var dialog by remember { mutableStateOf<BodyWeight?>(null) }
     var range by remember { mutableStateOf("6m") }
     val since = when (range) { "3m" -> today.minusMonths(3); "6m" -> today.minusMonths(6); "1y" -> today.minusYears(1); else -> LocalDate.MIN }
     val pts = all.filter { !it.date.isBefore(since) }
@@ -537,12 +434,12 @@ private fun BodyWeightCard(state: AppState, today: LocalDate, onLog: (BodyWeight
                     val sx = pt(sel).x
                     drawLine(Ink.TextDim.copy(alpha = 0.6f), Offset(sx, 0f), Offset(sx, size.height), 1f)
                     val path = Path().apply { pts.indices.forEach { i -> val q = pt(i); if (i == 0) moveTo(q.x, q.y) else lineTo(q.x, q.y) } }
-                    drawPath(path, Ink.RedBright, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+                    drawPath(path, Ink.TextMid, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
                     pts.indices.forEach { i ->
                         val q = pt(i)
                         val big = i == sel
                         drawCircle(Ink.Black, (if (big) 7.dp else 5.dp).toPx(), q)
-                        drawCircle(if (big) Ink.Text else Ink.RedBright, (if (big) 5.dp else 3.5.dp).toPx(), q)
+                        drawCircle(if (big) Ink.Accent else Ink.TextMid, (if (big) 5.dp else 3.5.dp).toPx(), q)
                     }
                 }
                 Row(Modifier.fillMaxWidth()) {
@@ -552,23 +449,9 @@ private fun BodyWeightCard(state: AppState, today: LocalDate, onLog: (BodyWeight
                 }
             }
         }
-        Row(Modifier.fillMaxWidth().padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            PillButton("Log weight", { dialog = BodyWeight(today, all.lastOrNull()?.weightLb ?: 0.0) }, Modifier.weight(1f), style = Btn.Primary, height = 44.dp)
-            if (p != null) PillButton("Edit " + p.date.format(dayMonth), { dialog = p }, Modifier.weight(1f), height = 44.dp)
-        }
+        if (p != null) PillButton("Edit " + p.date.format(dayMonth), { onOpen(p) }, Modifier.padding(top = 14.dp).fillMaxWidth(), height = 44.dp)
     }
     SectionFooter("Saved to the sheet's Body Weight tab, one weigh-in per day. The coach chat can add them there too.")
-
-    dialog?.let { d ->
-        WeightDialog(
-            entry = d,
-            existing = all.any { it.date == d.date },
-            today = today,
-            onDismiss = { dialog = null },
-            onSave = { onLog(it); dialog = null },
-            onDelete = { onDelete(d.date); dialog = null },
-        )
-    }
 }
 
 @Composable

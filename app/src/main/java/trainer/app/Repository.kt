@@ -39,6 +39,9 @@ data class Settings(
     val lastClimbGym: String = "",
     /** Default for the "Post to Strava" switch when finishing a workout. */
     val postToStrava: Boolean = true,
+    /** Settings toggles; null = automatic (on when the sheet already has climbing / other activities). */
+    val showClimbing: Boolean? = null,
+    val showActivities: Boolean? = null,
 ) {
     val connected get() = scriptUrl.isNotBlank() && token.isNotBlank()
 }
@@ -62,6 +65,20 @@ data class AppState(
     /** Bumped when a workout is finished, to play the celebration. Not saved. */
     val celebrate: Long = 0L,
 )
+
+/** Non-lifting activities that aren't climbing: ultimate, runs, cardio… */
+private val NOT_ACTIVITY = setOf("lift", "climb", "climbing", "rest", "")
+
+val AppState.climbingOn: Boolean
+    get() = settings.showClimbing ?: (
+        data.activities.any { it.sport == "climbing" } || data.schedule.any { it.activity.startsWith("climb") } ||
+            data.sessions.any { it.climbing == "before" || it.climbing == "after" }
+        )
+
+val AppState.activitiesOn: Boolean
+    get() = settings.showActivities ?: (
+        data.activities.any { it.sport !in NOT_ACTIVITY } || data.schedule.any { it.activity.lowercase() !in NOT_ACTIVITY }
+        )
 
 /**
  * Single source of truth on the phone. Everything is saved locally first; changes are queued as ops
@@ -177,6 +194,10 @@ class Repository(context: Context) {
 
     fun setPostToStrava(on: Boolean) = update { it.copy(settings = it.settings.copy(postToStrava = on)) }
 
+    fun setShowClimbing(on: Boolean) = update { it.copy(settings = it.settings.copy(showClimbing = on)) }
+
+    fun setShowActivities(on: Boolean) = update { it.copy(settings = it.settings.copy(showActivities = on)) }
+
     fun setLastGym(name: String) = update { it.copy(settings = it.settings.copy(lastGym = name)) }
 
     // ---------------------------------------------------------------- settings
@@ -282,7 +303,8 @@ class Repository(context: Context) {
     private fun write(s: AppState) {
         val o = JSONObject()
         o.put("version", 1)
-        o.put("settings", JSONObject().put("scriptUrl", s.settings.scriptUrl).put("token", s.settings.token).put("lastGym", s.settings.lastGym).put("githubToken", s.settings.githubToken).put("lastClimbGym", s.settings.lastClimbGym).put("postToStrava", s.settings.postToStrava))
+        o.put("settings", JSONObject().put("scriptUrl", s.settings.scriptUrl).put("token", s.settings.token).put("lastGym", s.settings.lastGym).put("githubToken", s.settings.githubToken).put("lastClimbGym", s.settings.lastClimbGym).put("postToStrava", s.settings.postToStrava)
+            .put("showClimbing", s.settings.showClimbing?.toString() ?: "").put("showActivities", s.settings.showActivities?.toString() ?: ""))
         o.put("nextOpId", s.nextOpId)
         o.put("photos", JSONArray(s.photos.map { JSONObject().put("tab", it.tab).put("key", it.key).put("file", it.file) }))
         o.put("tables", JSONObject().also { t -> s.data.tables.forEach { (name, rows) -> t.put(name, JSONArray(rows.map { JSONObject(it) })) } })
@@ -331,7 +353,8 @@ class Repository(context: Context) {
             AppState(
                 data = TrainingData(tables, pending),
                 active = active,
-                settings = Settings(st.optString("scriptUrl"), st.optString("token"), st.optString("lastGym"), st.optString("githubToken"), st.optString("lastClimbGym"), st.optBoolean("postToStrava", true)),
+                settings = Settings(st.optString("scriptUrl"), st.optString("token"), st.optString("lastGym"), st.optString("githubToken"), st.optString("lastClimbGym"), st.optBoolean("postToStrava", true),
+                    st.optString("showClimbing").toBooleanStrictOrNull(), st.optString("showActivities").toBooleanStrictOrNull()),
                 nextOpId = o.optLong("nextOpId", (pending.maxOfOrNull { it.id } ?: 0) + 1),
                 photos = o.optJSONArray("photos")?.let { a ->
                     (0 until a.length()).map { a.getJSONObject(it) }.map { PhotoJob(it.getString("tab"), it.getString("key"), it.getString("file")) }

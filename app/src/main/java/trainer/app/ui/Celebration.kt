@@ -55,7 +55,7 @@ fun Celebration(trigger: Long, title: String = "Workout complete", frozenAt: Flo
                 x = x + (r.nextFloat() - 0.5f) * 0.06f,
                 y = y + (r.nextFloat() - 0.5f) * 0.05f,
                 start = i * 0.055f + r.nextFloat() * 0.03f,
-                color = if (blue) Ink.Blue.copy(alpha = 0.55f) else if (i % 2 == 0) Ink.RedBright else Ink.Red,
+                color = if (blue) Ink.Blue.copy(alpha = 0.55f) else if (i % 2 == 0) Ink.Accent else Ink.Accent.copy(alpha = 0.7f),
                 rays = if (blue) 8 else 10,
                 reach = if (blue) 0.08f else 0.10f + r.nextFloat() * 0.04f,
                 tilt = r.nextFloat() * (2 * PI.toFloat()),

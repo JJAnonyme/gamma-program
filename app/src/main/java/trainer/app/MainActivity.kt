@@ -124,12 +124,12 @@ class MainActivity : ComponentActivity() {
                                 containerColor = Ink.Black,
                                 bottomBar = {
                                     Column {
-                                        Box(Modifier.fillMaxWidth().height(1.dp).background(Ink.RedFaint))
+                                        Box(Modifier.fillMaxWidth().height(1.dp).background(Ink.Line))
                                         NavigationBar(containerColor = Ink.Black, tonalElevation = 0.dp) {
                                             val colors = NavigationBarItemDefaults.colors(
                                                 selectedIconColor = Ink.Text, selectedTextColor = Ink.Text,
                                                 unselectedIconColor = Ink.TextDim, unselectedTextColor = Ink.TextDim,
-                                                indicatorColor = Ink.Red.copy(alpha = 0.35f),
+                                                indicatorColor = Ink.SurfaceHi,
                                             )
                                             val haptic = LocalHapticFeedback.current
                                             fun go(t: String) { if (t != tab) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); tab = t }
@@ -153,9 +153,9 @@ class MainActivity : ComponentActivity() {
                                         label = "tabs",
                                     ) { t ->
                                         when (t) {
-                                            "history" -> HistoryScreen(repo, state)
+                                            "history" -> HistoryScreen(repo, state, photoOf = { repo.photoFile(it) })
                                             "settings" -> SettingsScreen(repo, state)
-                                            "progress" -> ProgressionScreen(state, photoOf = { repo.photoFile(it) }, onLogWeight = repo::logWeight, onDeleteWeight = repo::deleteWeight)
+                                            "progress" -> ProgressionScreen(state, onLogWeight = repo::logWeight, onDeleteWeight = repo::deleteWeight)
                                             else -> TodayScreen(repo, state, onOpenWorkout = { inWorkout = true })
                                         }
                                     }

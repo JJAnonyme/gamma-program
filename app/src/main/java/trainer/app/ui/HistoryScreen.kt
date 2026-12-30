@@ -50,7 +50,7 @@ private sealed interface Entry {
 }
 
 @Composable
-fun HistoryScreen(repo: Repository?, state: AppState) {
+fun HistoryScreen(repo: Repository?, state: AppState, today: java.time.LocalDate = java.time.LocalDate.now(), photoOf: (String) -> java.io.File? = { null }) {
     val data = state.data
     val entries = (data.sessions.map { Entry.S(it) } + data.activities.map { Entry.A(it) })
         .sortedWith(compareByDescending<Entry> { it.date }.thenBy { if (it is Entry.S) 0 else 1 })
@@ -86,6 +86,7 @@ fun HistoryScreen(repo: Repository?, state: AppState) {
 
     LazyColumn(Modifier.fillMaxSize().background(Ink.Black), contentPadding = PaddingValues(bottom = 32.dp)) {
         item { LargeTitle("History") }
+        item { HistoryCalendar(state, today, photoOf) }
         if (entries.isEmpty()) item {
             SectionFooter("Nothing yet. Connect the sheet in Settings to load your history.")
         }

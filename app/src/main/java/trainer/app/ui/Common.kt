@@ -26,8 +26,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
@@ -65,21 +65,31 @@ import trainer.core.fmtNum
  * Lines and dim text were raised so they read clearly on black (dim text is ~6.5:1 contrast).
  */
 object Ink {
+    // OLED black stays the background. Things you touch sit on dark grey surfaces, text is white/grey,
+    // and red is the accent: only for the main action, achievements, today and logged work.
     val Black = Color(0xFF000000)
-    val Red = Color(0xFF9A2228)          // standard contour
-    val RedBright = Color(0xFFD0363E)    // pressed / selected / primary
-    val RedFaint = Color(0xFF9A2228).copy(alpha = 0.75f) // inactive contours
-    val Hairline = Color(0xFF9A2228).copy(alpha = 0.55f) // separators inside groups
+    val Surface = Color(0xFF161616)      // buttons, fields, keys
+    val SurfaceHi = Color(0xFF242424)    // pressed / selected surface
+    val Line = Color(0xFF2A2A2A)         // separators
+    val Accent = Color(0xFFD0363E)
+    val AccentDim = Color(0xFFD0363E).copy(alpha = 0.22f)
+
+    // Older names, now neutral except RedBright (= Accent).
+    val Red = Color(0xFF3A3A3A)          // neutral strong: inactive bars, outlines
+    val RedBright = Accent
+    val RedFaint = Line
+    val Hairline = Line
+
     val Text = Color(0xFFF2F2F2)
-    val TextMid = Color(0xFFBDBDBD)
-    val TextDim = Color(0xFF8C8C8C)
+    val TextMid = Color(0xFFB5B5B5)
+    val TextDim = Color(0xFF858585)
     val Blue = Color(0xFF5B83AD)         // climbing
     val BlueFaint = Color(0xFF5B83AD).copy(alpha = 0.55f)
 }
 
 /** Screen edge margin, used everywhere so things line up. */
 val Margin = 20.dp
-val Rounded = RoundedCornerShape(14.dp)
+val Rounded = RoundedCornerShape(12.dp)
 val Pill = RoundedCornerShape(percent = 50)
 
 // ------------------------------------------------------------------ type
@@ -123,10 +133,10 @@ fun TrainingTheme(content: @Composable () -> Unit) {
         surface = Ink.Black, onSurface = Ink.Text,
         surfaceVariant = Ink.Black, onSurfaceVariant = Ink.TextMid,
         surfaceTint = Ink.Black,
-        surfaceContainerLowest = Ink.Black, surfaceContainerLow = Ink.Black, surfaceContainer = Ink.Black,
-        surfaceContainerHigh = Ink.Black, surfaceContainerHighest = Ink.Black,
+        surfaceContainerLowest = Ink.Black, surfaceContainerLow = Ink.Surface, surfaceContainer = Ink.Surface,
+        surfaceContainerHigh = Ink.Surface, surfaceContainerHighest = Ink.SurfaceHi,
         inverseSurface = Ink.Text, inverseOnSurface = Ink.Black,
-        outline = Ink.Red, outlineVariant = Ink.RedFaint,
+        outline = Ink.Line, outlineVariant = Ink.Line,
         error = Ink.RedBright, onError = Ink.Black,
         scrim = Ink.Black,
     )
@@ -146,32 +156,35 @@ fun TrainingTheme(content: @Composable () -> Unit) {
 // ------------------------------------------------------------------ pressables
 
 /**
- * Black inside, thin red contour. Pressing sinks it a little: it shrinks, and the border brightens
- * and thickens, so the depth is carried by the outline alone.
+ * A dark grey surface you can press: it sinks a little (shrinks) and lightens while pressed.
+ * [border] is optional (transparent by default) for the few places that need an outline.
  */
 @Composable
 fun Pressable(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     shape: Shape = Rounded,
-    border: Color = Ink.Red,
+    border: Color = Color.Transparent,
     borderWidth: Dp = 1.dp,
     enabled: Boolean = true,
     contentAlignment: Alignment = Alignment.Center,
+    fill: Color = Ink.Surface,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     val haptic = LocalHapticFeedback.current
     val scale by animateFloatAsState(if (pressed) 0.96f else 1f, tween(90), label = "press")
-    val width by animateDpAsState(if (pressed) borderWidth + 1.dp else borderWidth, tween(90), label = "width")
-    val color by animateColorAsState(if (pressed) Ink.RedBright else border, tween(90), label = "border")
+    val bg by animateColorAsState(
+        if (pressed) (if (fill == Ink.Accent) Color(0xFFB02C34) else if (fill == Color.Transparent) Ink.Surface else Ink.SurfaceHi) else fill,
+        tween(if (pressed) 60 else 200), label = "fill",
+    )
     Box(
         modifier
             .scale(scale)
             .clip(shape)
-            .background(Ink.Black)
-            .border(width, if (enabled) color else Ink.Hairline, shape)
+            .background(if (enabled) bg else Ink.Surface)
+            .border(borderWidth, if (enabled) border else Color.Transparent, shape)
             .clickable(interactionSource = source, indication = null, enabled = enabled) {
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 onClick()
@@ -184,8 +197,8 @@ fun Pressable(
 enum class Btn { Primary, Secondary, Quiet }
 
 /**
- * Pill button. Primary = the one main action on a screen (bright contour, semibold);
- * Secondary = normal contour; Quiet = text only, like an iOS bar button.
+ * Pill button. Primary = the one main action on a screen (filled red);
+ * Secondary = dark grey; Quiet = text only, like an iOS bar button.
  */
 @Composable
 fun PillButton(
@@ -215,14 +228,13 @@ fun PillButton(
     val primary = style == Btn.Primary
     Pressable(
         onClick, modifier.height(height), shape = Pill,
-        border = if (primary) Ink.RedBright else Ink.Red,
-        borderWidth = if (primary) 1.5.dp else 1.dp,
+        fill = if (primary) Ink.Accent else Ink.Surface,
         enabled = enabled,
     ) {
         Text(
             text,
             style = if (primary) T.Headline else T.Callout.copy(fontWeight = FontWeight.Medium),
-            color = if (enabled) Ink.Text else Ink.TextDim,
+            color = if (!enabled) Ink.TextDim else if (primary) Color.White else Ink.Text,
             maxLines = 1,
             modifier = Modifier.padding(horizontal = 20.dp),
         )
@@ -233,7 +245,7 @@ fun PillButton(
 @Composable
 fun Segmented(options: List<Pair<String, String>>, selected: String, onSelect: (String) -> Unit, modifier: Modifier = Modifier) {
     Row(
-        modifier.fillMaxWidth().height(40.dp).clip(Rounded).border(1.dp, Ink.RedFaint, Rounded).padding(3.dp),
+        modifier.fillMaxWidth().height(38.dp).clip(Rounded).background(Ink.Surface).padding(3.dp),
         horizontalArrangement = Arrangement.spacedBy(3.dp),
     ) {
         options.forEach { (key, label) ->
@@ -241,9 +253,8 @@ fun Segmented(options: List<Pair<String, String>>, selected: String, onSelect: (
             Pressable(
                 { onSelect(key) },
                 Modifier.weight(1f).fillMaxWidth().height(34.dp),
-                shape = RoundedCornerShape(11.dp),
-                border = if (on) Ink.RedBright else Color.Transparent,
-                borderWidth = if (on) 1.dp else 0.dp,
+                shape = RoundedCornerShape(9.dp),
+                fill = if (on) Ink.SurfaceHi else Color.Transparent,
             ) {
                 Text(label, style = T.Subhead.copy(fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal), color = if (on) Ink.Text else Ink.TextMid, maxLines = 1)
             }
@@ -251,14 +262,14 @@ fun Segmented(options: List<Pair<String, String>>, selected: String, onSelect: (
     }
 }
 
-/** Small red-outlined label, e.g. "↑ +5 lb". */
+/** Small grey label, e.g. "↑ +5 lb". */
 @Composable
 fun Tag(text: String) {
     Text(
         text,
         style = T.Caption,
-        color = Ink.Text,
-        modifier = Modifier.border(1.dp, Ink.RedBright, Pill).padding(horizontal = 8.dp, vertical = 2.dp),
+        color = Ink.TextMid,
+        modifier = Modifier.background(Ink.SurfaceHi, Pill).padding(horizontal = 8.dp, vertical = 2.dp),
     )
 }
 
@@ -280,21 +291,19 @@ fun SectionHeader(text: String, modifier: Modifier = Modifier) {
         text.uppercase(),
         style = T.Caption.copy(letterSpacing = 0.8.sp),
         color = Ink.TextDim,
-        modifier = modifier.fillMaxWidth().padding(start = Margin + 16.dp, end = Margin, top = 24.dp, bottom = 8.dp),
+        modifier = modifier.fillMaxWidth().padding(start = Margin, end = Margin, top = 28.dp, bottom = 4.dp),
     )
 }
 
 @Composable
 fun SectionFooter(text: String, modifier: Modifier = Modifier) {
-    Text(text, style = T.Footnote, color = Ink.TextDim, modifier = modifier.fillMaxWidth().padding(start = Margin + 16.dp, end = Margin + 16.dp, top = 8.dp))
+    Text(text, style = T.Footnote, color = Ink.TextDim, modifier = modifier.fillMaxWidth().padding(start = Margin, end = Margin, top = 8.dp))
 }
 
-/** iOS inset-grouped list: one rounded block with hairlines between rows. */
+/** A plain list: rows on the black background, hairlines between them, no box around it. */
 @Composable
 fun Group(modifier: Modifier = Modifier, content: @Composable GroupScope.() -> Unit) {
-    Column(
-        modifier.padding(horizontal = Margin).fillMaxWidth().clip(Rounded).border(1.dp, Ink.RedFaint, Rounded),
-    ) { GroupScope(this).content() }
+    Column(modifier.padding(horizontal = Margin).fillMaxWidth()) { GroupScope(this).content() }
 }
 
 class GroupScope(private val column: ColumnScope) : ColumnScope by column {
@@ -304,7 +313,7 @@ class GroupScope(private val column: ColumnScope) : ColumnScope by column {
     fun nextNeedsSeparator(): Boolean = rows++ > 0
 
     @Composable
-    fun Separator(inset: Dp = 16.dp) {
+    fun Separator(inset: Dp = 0.dp) {
         if (nextNeedsSeparator()) Hairline(inset)
     }
 }
@@ -345,12 +354,12 @@ private fun GroupRowBody(
     onClick: (() -> Unit)?,
     below: (@Composable ColumnScope.() -> Unit)?,
 ) {
-    if (separator) Hairline(16.dp)
+    if (separator) Hairline(0.dp)
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     val haptic = LocalHapticFeedback.current
-    // Pressed rows tint red briefly, fading in and out rather than snapping.
-    val tint by animateColorAsState(if (pressed) Ink.Red.copy(alpha = 0.18f) else Ink.Black, tween(if (pressed) 60 else 220), label = "row")
+    // Pressed rows lighten briefly, fading in and out rather than snapping.
+    val tint by animateColorAsState(if (pressed) Ink.Surface else Ink.Black, tween(if (pressed) 60 else 220), label = "row")
     val base = Modifier.fillMaxWidth().background(tint)
     Column(
         if (onClick != null) base.clickable(interactionSource = source, indication = null) {
@@ -359,7 +368,7 @@ private fun GroupRowBody(
         } else base,
     ) {
         Row(
-            Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 10.dp),
+            Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (leading != null) {
@@ -373,7 +382,7 @@ private fun GroupRowBody(
             if (value != null) Text(value, style = T.Body, color = Ink.TextMid, textAlign = TextAlign.End, modifier = Modifier.padding(start = 12.dp))
             if (chevron) Text("›", style = T.Title3.copy(fontWeight = FontWeight.Normal), color = Ink.TextDim, modifier = Modifier.padding(start = 8.dp))
         }
-        if (below != null) Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp), content = below)
+        if (below != null) Column(Modifier.padding(bottom = 12.dp), content = below)
     }
 }
 
@@ -393,7 +402,7 @@ fun Field(
     suffix: String? = null,
     visualTransformation: VisualTransformation = VisualTransformation.None,
 ) {
-    OutlinedTextField(
+    TextField(
         value = value,
         onValueChange = onValueChange,
         modifier = modifier,
@@ -406,11 +415,11 @@ fun Field(
         suffix = suffix?.let { { Text(it, style = T.Body, color = Ink.TextMid) } },
         visualTransformation = visualTransformation,
         keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
-        colors = OutlinedTextFieldDefaults.colors(
-            focusedBorderColor = Ink.RedBright, unfocusedBorderColor = Ink.RedFaint,
+        colors = TextFieldDefaults.colors(
+            focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent, disabledIndicatorColor = Color.Transparent,
             focusedLabelColor = Ink.TextMid, unfocusedLabelColor = Ink.TextDim,
             cursorColor = Ink.Text, focusedTextColor = Ink.Text, unfocusedTextColor = Ink.Text,
-            focusedContainerColor = Ink.Black, unfocusedContainerColor = Ink.Black,
+            focusedContainerColor = Ink.SurfaceHi, unfocusedContainerColor = Ink.Surface,
         ),
     )
 }
@@ -428,9 +437,8 @@ fun BlackDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        modifier = Modifier.border(1.dp, Ink.Red, RoundedCornerShape(24.dp)),
         shape = RoundedCornerShape(24.dp),
-        containerColor = Ink.Black,
+        containerColor = Color(0xFF101010),
         titleContentColor = Ink.Text,
         textContentColor = Ink.TextMid,
         title = { Text(title, style = T.Headline, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()) },

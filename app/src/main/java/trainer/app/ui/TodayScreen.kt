@@ -1,5 +1,7 @@
 package trainer.app.ui
 
+import trainer.app.climbingOn
+import trainer.app.activitiesOn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -128,10 +130,12 @@ fun TodayScreen(repo: Repository, state: AppState, onOpenWorkout: () -> Unit) {
         SectionHeader("This week")
         WeekGroup(state, today)
 
-        SectionHeader("Activity")
-        Group {
-            GroupRow("Log a climb", chevron = true, leading = { Dot(Ink.Blue) }, onClick = { logging = "climbing" })
-            GroupRow("Log ultimate or cardio", chevron = true, leading = { Dot(Ink.Red) }, onClick = { logging = "ultimate" })
+        if (state.climbingOn || state.activitiesOn) {
+            SectionHeader("Activity")
+            Group {
+                if (state.climbingOn) GroupRow("Log a climb", chevron = true, leading = { Dot(Ink.Blue) }, onClick = { logging = "climbing" })
+                if (state.activitiesOn) GroupRow("Log an activity", chevron = true, leading = { Dot(Ink.TextMid) }, onClick = { logging = "activity" })
+            }
         }
 
         SyncFooter(repo, state)
@@ -140,6 +144,7 @@ fun TodayScreen(repo: Repository, state: AppState, onOpenWorkout: () -> Unit) {
     logging?.let { first ->
         ActivityDialog(
             firstSport = first,
+            sports = activitySports(data),
             climbGyms = data.gyms.filter { it.forClimbing }.map { it.name },
             defaultClimbGym = state.settings.lastClimbGym,
             onDismiss = { logging = null },
@@ -156,17 +161,16 @@ fun TodayScreen(repo: Repository, state: AppState, onOpenWorkout: () -> Unit) {
 @Composable
 private fun Hero(kicker: String, title: String, detail: String, preview: String?, button: Pair<String, () -> Unit>?) {
     Column(
-        Modifier.padding(horizontal = Margin).padding(top = 8.dp).fillMaxWidth()
-            .border(1.dp, Ink.RedFaint, Rounded).padding(20.dp),
+        Modifier.padding(horizontal = Margin).padding(top = 12.dp).fillMaxWidth(),
     ) {
         Text(kicker.uppercase(), style = T.Caption.copy(letterSpacing = 0.8.sp), color = Ink.TextDim)
         Spacer(Modifier.height(4.dp))
-        Text(title, style = T.Title, color = Ink.Text)
+        Text(title, style = T.Title.copy(fontWeight = FontWeight.Bold), color = Ink.Text)
         Text(detail, style = T.Subhead, color = Ink.TextMid, modifier = Modifier.padding(top = 2.dp))
         if (preview != null) Text(preview, style = T.Footnote, color = Ink.TextDim, modifier = Modifier.padding(top = 10.dp))
         if (button != null) {
-            Spacer(Modifier.height(18.dp))
-            PillButton(button.first, button.second, Modifier.fillMaxWidth(), style = Btn.Primary, height = 54.dp)
+            Spacer(Modifier.height(20.dp))
+            PillButton(button.first, button.second, Modifier.fillMaxWidth(), style = Btn.Primary, height = 56.dp)
         }
     }
 }
@@ -253,12 +257,15 @@ private fun Dot(c: androidx.compose.ui.graphics.Color) =
 @Composable
 private fun ActivityDialog(
     firstSport: String,
+    sports: List<String>,
     climbGyms: List<String>,
     defaultClimbGym: String,
     onDismiss: () -> Unit,
     onSave: (String, Int?, String, String, String, ByteArray?) -> Unit,
 ) {
-    var sport by remember { mutableStateOf(firstSport) }
+    var sport by remember { mutableStateOf(if (firstSport == "climbing") "climbing" else sports.firstOrNull() ?: "") }
+    var otherName by remember { mutableStateOf("") }
+    var other by remember { mutableStateOf(firstSport != "climbing" && sports.isEmpty()) }
     var climbGym by remember { mutableStateOf(defaultClimbGym.ifBlank { climbGyms.firstOrNull().orEmpty() }) }
     var photo by remember { mutableStateOf<ByteArray?>(null) }
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -287,11 +294,18 @@ private fun ActivityDialog(
         onDismiss = onDismiss,
         buttons = {
             PillButton("Cancel", onDismiss, Modifier.weight(1f), height = 46.dp)
-            PillButton("Save", { onSave(sport, minutes.toIntOrNull(), intensity, notes.trim(), if (sport == "climbing") climbGym else "", photo) }, Modifier.weight(1f), style = Btn.Primary, height = 46.dp)
+            val name = if (other) otherName.trim().lowercase() else sport
+            PillButton("Save", { onSave(name, minutes.toIntOrNull(), intensity, notes.trim(), if (name == "climbing") climbGym else "", photo) }, Modifier.weight(1f), style = Btn.Primary, height = 46.dp, enabled = name.isNotBlank())
         },
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Segmented(listOf("ultimate" to "Ultimate", "climbing" to "Climb", "conditioning" to "Cardio", "other" to "Other"), sport, { sport = it })
+            if (sport != "climbing") {
+                // Your sports: from the Schedule tab and what you've logged before, plus "Other" for anything new.
+                val labels = sports.map { it.replaceFirstChar { c -> c.uppercase() } } + "Other"
+                val selected = if (other) "Other" else sport.replaceFirstChar { it.uppercase() }
+                GymPills(labels, selected, { l -> if (l == "Other") other = true else { other = false; sport = l.lowercase() } })
+                if (other) Field(otherName, { otherName = it }, Modifier.fillMaxWidth(), label = "Activity (e.g. run, swim, soccer)")
+            }
             if (sport == "climbing" && climbGyms.isNotEmpty()) GymPills(climbGyms, climbGym, { climbGym = it }, climbing = true)
             Segmented(listOf("easy" to "Easy", "moderate" to "Moderate", "hard" to "Hard"), intensity, { intensity = it })
             ValueReadout("Duration (optional)", minutes, "min", false, { askMinutes = true }, Modifier.fillMaxWidth())
@@ -302,4 +316,12 @@ private fun ActivityDialog(
             Text("Logged for today.", style = T.Footnote, color = Ink.TextDim, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
         }
     }
+}
+
+/** Activities to offer when logging: the Schedule's non-lifting ones, then past ones, most frequent first. */
+private fun activitySports(data: trainer.core.TrainingData): List<String> {
+    val skip = setOf("lift", "climb", "climbing", "rest", "")
+    val scheduled = data.schedule.map { it.activity.lowercase().trim() }
+    val logged = data.activities.map { it.sport.lowercase().trim() }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key }
+    return (scheduled + logged).filter { it !in skip }.distinct().take(6)
 }

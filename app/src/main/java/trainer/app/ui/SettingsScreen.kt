@@ -1,5 +1,7 @@
 package trainer.app.ui
 
+import trainer.app.climbingOn
+import trainer.app.activitiesOn
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.net.Uri
@@ -57,10 +59,17 @@ fun SettingsScreen(repo: Repository?, state: AppState) {
             Spacer(Modifier.height(10.dp))
             Field(token, { token = it }, Modifier.fillMaxWidth(), label = "Token", visualTransformation = PasswordVisualTransformation())
             Spacer(Modifier.height(12.dp))
-            PillButton("Save and sync", { repo?.saveSettings(url, token) }, Modifier.fillMaxWidth(), style = Btn.Primary)
+            PillButton("Save and sync", { repo?.saveSettings(url, token) }, Modifier.fillMaxWidth())
         }
         SectionFooter("From the sheet's Apps Script (see SETUP.md). Everything is saved on this phone first and synced when online.")
         if (repo != null) SyncFooter(repo, state)
+
+        // ---------------------------------------------------------------- what to track
+        SectionHeader("Track")
+        Group {
+            GroupRow("Climbing", subtitle = "Log climbs, climbing stats, blue days on the calendar", value = if (state.climbingOn) "On" else "Off", onClick = { repo?.setShowClimbing(!state.climbingOn) })
+            GroupRow("Other activities", subtitle = "Sports and cardio: games, runs, rides…", value = if (state.activitiesOn) "On" else "Off", onClick = { repo?.setShowActivities(!state.activitiesOn) })
+        }
 
         // ---------------------------------------------------------------- gyms
         GymsSection(repo, state)
@@ -87,7 +96,7 @@ fun SettingsScreen(repo: Repository?, state: AppState) {
         }
         SectionFooter(
             state.strava?.error?.let { "Strava: $it" }
-                ?: "Posting is optional: the finish screen has a switch for each workout. Posted workouts include your sets in the description. Strava activities (ultimate, runs, climbs) appear here within the hour. Name ultimate sessions with \"ultimate\" or \"frisbee\" so they're recognised.",
+                ?: "Posting is optional: the finish screen has a switch for each workout. Posted workouts include your sets in the description. Your Strava activities (runs, rides, games, climbs) are copied in within the hour.",
         )
 
         // ---------------------------------------------------------------- timer
@@ -101,7 +110,7 @@ fun SettingsScreen(repo: Repository?, state: AppState) {
                 GroupRow(
                     "Allow background running",
                     subtitle = "So the timer rings even if the phone closes apps",
-                    titleColor = Ink.RedBright,
+                    titleColor = Ink.Text,
                     chevron = true,
                     onClick = {
                         context.startActivity(
@@ -122,7 +131,7 @@ fun SettingsScreen(repo: Repository?, state: AppState) {
             if (u != null) {
                 GroupRow(
                     if (u.downloading) "Downloading ${u.versionName}…" else "Install version ${u.versionName}",
-                    titleColor = Ink.RedBright,
+                    titleColor = Ink.Text,
                     chevron = !u.downloading,
                     onClick = if (u.downloading) null else ({ Updater.install(context) }),
                 )
@@ -183,14 +192,14 @@ private fun GymsSection(repo: Repository?, state: AppState) {
                     when (g.type) { "climbing" -> "Climbing"; "both" -> "Climbing + weights"; else -> "Weights" },
                     if (g.lat != null) "location saved" else "no location",
                 ).joinToString(" · "),
-                leading = { Box(Modifier.size(10.dp).background(if (g.forClimbing) Ink.Blue else Ink.Red, androidx.compose.foundation.shape.CircleShape)) },
+                leading = { Box(Modifier.size(10.dp).background(if (g.forClimbing) Ink.Blue else Ink.TextMid, androidx.compose.foundation.shape.CircleShape)) },
                 chevron = true,
                 onClick = { editing = g },
             )
         }
         GroupRow(
             if (finding) "Finding you…" else "Add this location as a gym",
-            titleColor = Ink.RedBright,
+            titleColor = Ink.Text,
             onClick = if (finding) null else ({ withLocation { here -> editing = trainer.core.Gym("", "gym", lat = here.latitude, lng = here.longitude) } }),
         )
     }

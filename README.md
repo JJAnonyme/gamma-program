@@ -18,7 +18,7 @@ and Claude can edit that same sheet to change your program.
 
 | Progression | History | Settings |
 |---|---|---|
-| ![](docs/progression.png) | ![](docs/history.png) | ![](docs/settings.png) |
+| ![](docs/progression_top.png) | ![](docs/history.png) | ![](docs/settings.png) |
 
 - **Progression**: calendar of workouts (red) and climbs (steel blue) with diary photos, week streak,
   weekly volume, volume per workout, sets per muscle group, and climbing days per week and per gym.
