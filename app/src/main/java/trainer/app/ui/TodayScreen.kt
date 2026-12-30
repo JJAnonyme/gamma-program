@@ -219,18 +219,19 @@ private fun UpdateBanner(state: AppState) {
 private fun WeekGroup(state: AppState, today: LocalDate) {
     // One row of seven days: the plan as a small label, red when done, a ring around today.
     val data = state.data
-    val start = Planner.weekStart(today)
-    val slots = Planner.week(today, data.schedule, data.sessions)
+    // Sunday to Saturday, like the History calendar.
+    val start = today.minusDays((today.dayOfWeek.value % 7).toLong())
     Row(Modifier.padding(horizontal = Margin).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        for (d in DayOfWeek.entries) {
-            val date = start.plusDays((d.value - 1).toLong())
+        for (k in 0..6) {
+            val date = start.plusDays(k.toLong())
+            val d = date.dayOfWeek
             val plan = data.schedule.filter { it.day == d }
             val sessions = data.sessions.filter { it.date == date }
             val acts = data.activities.filter { it.date == date }
             val lift = plan.firstOrNull { it.activity == "lift" }
-            val liftDone = lift != null && slots.any { it.day == d && it.workout == lift.workout && it.done } || (lift == null && sessions.isNotEmpty())
+            val liftDone = sessions.isNotEmpty()
             val other = plan.firstOrNull { it.activity != "lift" && it.activity != "rest" }
-            val label = lift?.workout ?: sessions.firstOrNull()?.workout?.take(1) ?: ""
+            val label = sessions.firstOrNull()?.workout?.take(1) ?: lift?.workout ?: ""
             val isToday = date == today
             val missed = lift != null && !liftDone && date.isBefore(today)
             val climbed = acts.any { it.sport == "climbing" } || sessions.any { it.climbing == "before" || it.climbing == "after" }

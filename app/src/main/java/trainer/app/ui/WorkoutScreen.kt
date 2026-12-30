@@ -174,14 +174,6 @@ fun WorkoutScreen(repo: Repository, state: AppState, onLeave: () -> Unit) {
                 WorkoutClock(active, doneSets, totalSets, { repo.togglePause() }, Modifier.align(Alignment.Center))
                 PillButton("Finish", { finishing = true }, Modifier.align(Alignment.CenterEnd), style = Btn.Primary, height = 36.dp)
             }
-            val warmupsTop = Planner.warmups(data.program, active.date)
-            ExerciseTabs(
-                tiles = (if (warmupsTop.isNotEmpty()) listOf(ExTile(-1, "Warm-up", 0, 0)) else emptyList()) +
-                    active.items.mapIndexed { i, it -> ExTile(i, it.exercise, loggedOf(it.exercise).size, it.sets) },
-                selected = sel,
-                onSelect = { current = it },
-                onAdd = { picking = -1 },
-            )
             Box(Modifier.fillMaxWidth().height(1.dp).background(Ink.Hairline))
 
             LazyColumn(
@@ -192,12 +184,17 @@ fun WorkoutScreen(repo: Repository, state: AppState, onLeave: () -> Unit) {
                     item { Text(line, style = T.Footnote, color = Ink.TextMid, modifier = Modifier.padding(top = 4.dp)) }
                 }
                 val warmups = Planner.warmups(data.program, active.date)
-                if (warmups.isNotEmpty() && sel == -1) item {
+                if (warmups.isNotEmpty() && sel != -1) item {
+                    CollapsedRow("Warm-up", 0, 0) { current = -1 }
+                } else if (warmups.isNotEmpty()) item {
                     WarmupBlock(warmups.map { w -> w.exercise to listOfNotNull((w.repMax ?: w.repMin)?.let { "$it reps" }, w.notes.ifBlank { null }).joinToString(" · ") })
                 }
 
                 itemsIndexed(active.items, key = { i, it -> "$i-${it.exercise}" }) { i, item ->
-                    if (i != sel) return@itemsIndexed
+                    if (i != sel) {
+                        CollapsedRow(item.exercise, loggedOf(item.exercise).size, item.sets) { current = i }
+                        return@itemsIndexed
+                    }
                     val ex = data.exercise(item.exercise)
                     val loadType = ex?.loadType ?: LoadType.WEIGHT
                     val logged = loggedOf(item.exercise)
@@ -250,6 +247,10 @@ fun WorkoutScreen(repo: Repository, state: AppState, onLeave: () -> Unit) {
                             )
                         }
                     }
+                }
+                item {
+                    Spacer(Modifier.height(24.dp))
+                    PillButton("Add exercise", { picking = -1 }, Modifier.fillMaxWidth())
                 }
             }
         }
@@ -817,46 +818,26 @@ fun SwitchRow(label: String, on: Boolean, onChange: (Boolean) -> Unit) {
     }
 }
 
-private data class ExTile(val index: Int, val name: String, val done: Int, val total: Int)
-
 /**
- * Every exercise as a small tile, three per row, at the top of the workout: tap one to show it below.
- * The bar under each name fills in red as its sets are logged.
+ * An exercise that isn't open: one line with its name, sets done and a small progress bar.
+ * Tapping it opens it (and closes the one that was open), so the list stays short.
  */
 @Composable
-private fun ExerciseTabs(tiles: List<ExTile>, selected: Int, onSelect: (Int) -> Unit, onAdd: () -> Unit) {
-    val cells: List<ExTile?> = tiles + null // null = the "+" tile
-    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        cells.chunked(3).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                row.forEach { t ->
-                    if (t == null) {
-                        Pressable(onAdd, Modifier.weight(1f).height(52.dp), fill = androidx.compose.ui.graphics.Color.Transparent, border = Ink.Line) {
-                            Text("+ Exercise", style = T.Footnote, color = Ink.TextMid)
-                        }
-                    } else {
-                        val on = t.index == selected
-                        val complete = t.total > 0 && t.done >= t.total
-                        Pressable({ onSelect(t.index) }, Modifier.weight(1f).height(52.dp), fill = if (on) Ink.Text else Ink.Surface, contentAlignment = Alignment.TopStart) {
-                            Column(Modifier.fillMaxSize().padding(horizontal = 9.dp, vertical = 7.dp), verticalArrangement = Arrangement.SpaceBetween) {
-                                Text(
-                                    t.name, style = T.Caption.copy(fontSize = 12.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium, lineHeight = 14.sp),
-                                    color = if (on) Ink.Black else if (complete) Ink.TextDim else Ink.Text, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                                )
-                                if (t.total > 0) Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                                    repeat(t.total) { k ->
-                                        Box(
-                                            Modifier.weight(1f).height(3.dp).clip(Pill)
-                                                .background(if (k < t.done) Ink.Accent else if (on) Ink.Black.copy(alpha = 0.18f) else Ink.SurfaceHi),
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
+private fun CollapsedRow(name: String, done: Int, total: Int, onOpen: () -> Unit) {
+    val complete = total > 0 && done >= total
+    Column(
+        Modifier.fillMaxWidth().clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onOpen),
+    ) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 54.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(name, style = T.Headline.copy(fontWeight = FontWeight.Medium), color = if (complete) Ink.TextDim else Ink.Text, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (total > 0) {
+                Row(Modifier.width(54.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    repeat(total) { k -> Box(Modifier.weight(1f).height(4.dp).clip(Pill).background(if (k < done) Ink.Accent else Ink.SurfaceHi)) }
                 }
-                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                Text(if (complete) "Done" else "$done/$total", style = T.Footnote, color = Ink.TextDim, textAlign = TextAlign.End, modifier = Modifier.width(44.dp))
             }
+            Text("˅", style = T.Subhead, color = Ink.TextDim, modifier = Modifier.padding(start = 8.dp))
         }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Ink.Hairline))
     }
 }
