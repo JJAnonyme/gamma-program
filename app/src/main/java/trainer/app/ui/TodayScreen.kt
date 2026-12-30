@@ -96,7 +96,14 @@ fun TodayScreen(repo: Repository, state: AppState, onOpenWorkout: () -> Unit) {
         onOpenWorkout()
     }
 
-    Column(Modifier.fillMaxSize().background(Ink.Black).verticalScroll(rememberScrollState()).padding(bottom = 32.dp)) {
+    // The main button sits at the bottom, in thumb reach, and stays there while the page scrolls.
+    val sticky: Pair<String, () -> Unit>? = when {
+        state.active != null -> "Resume workout ${state.active.workout}" to onOpenWorkout
+        data.program.isNotEmpty() && suggestion.workout != null -> suggestion.workout!!.let { sw -> "Start workout $sw" to { start(sw) } }
+        else -> null
+    }
+    Box(Modifier.fillMaxSize().background(Ink.Black)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = if (sticky != null) 96.dp else 32.dp)) {
         LargeTitle("Today", today.format(DateTimeFormatter.ofPattern("EEEE d MMMM")))
 
         UpdateBanner(state)
@@ -113,7 +120,7 @@ fun TodayScreen(repo: Repository, state: AppState, onOpenWorkout: () -> Unit) {
                 title = "Workout ${active.workout}",
                 detail = "${data.logs.count { it.sessionId == active.sessionId }} of ${active.items.sumOf { it.sets }} sets done",
                 preview = null,
-                button = "Resume" to onOpenWorkout,
+                button = null,
             )
         } else if (data.program.isNotEmpty()) {
             val w = suggestion.workout
@@ -124,7 +131,7 @@ fun TodayScreen(repo: Repository, state: AppState, onOpenWorkout: () -> Unit) {
                     title = "Workout $w",
                     detail = "${plural(rows.size, "exercise")}  ·  about ${estimateMinutes(rows, data)} min",
                     preview = rows.joinToString("  ·  ") { it.exercise },
-                    button = "Start workout" to { start(w) },
+                    button = null,
                 )
             } else {
                 Hero(kicker = suggestion.reason, title = if (suggestion.reason == "Rest day") "Rest day" else "All done", detail = suggestion.nextUp?.let { "Next up: $it" } ?: "Nothing left this week.", preview = null, button = null)
@@ -164,6 +171,14 @@ fun TodayScreen(repo: Repository, state: AppState, onOpenWorkout: () -> Unit) {
         }
 
         SyncFooter(repo, state)
+    }
+    sticky?.let { (label, action) ->
+        Box(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Ink.Black.copy(alpha = 0f), Ink.Black, Ink.Black)))
+                .padding(start = Margin, end = Margin, top = 20.dp, bottom = 12.dp),
+        ) { PillButton(label, action, Modifier.fillMaxWidth(), style = Btn.Primary, height = 56.dp) }
+    }
     }
 
     logging?.let { first ->

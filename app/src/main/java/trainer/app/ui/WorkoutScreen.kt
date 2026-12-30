@@ -27,6 +27,11 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -168,33 +173,36 @@ fun WorkoutScreen(repo: Repository, state: AppState, onLeave: () -> Unit) {
 
     Box(Modifier.fillMaxSize().background(Ink.Black)) {
         Column(Modifier.fillMaxSize()) {
-            // Navigation bar: back, centred title with elapsed time, Finish.
+            // Top: only things to read (the clock). Everything you tap lives at the bottom, in thumb reach.
             Box(Modifier.fillMaxWidth().statusBarsPadding().height(64.dp).padding(horizontal = 12.dp)) {
-                PillButton("‹ Today", onLeave, Modifier.align(Alignment.CenterStart), style = Btn.Quiet)
                 WorkoutClock(active, doneSets, totalSets, { repo.togglePause() }, Modifier.align(Alignment.Center))
-                PillButton("Finish", { finishing = true }, Modifier.align(Alignment.CenterEnd), style = Btn.Primary, height = 36.dp)
             }
+            val warmupsAll = Planner.warmups(data.program, active.date)
+            val tiles = (if (warmupsAll.isNotEmpty()) listOf(ExTile(-1, "Warm-up", 0, 0)) else emptyList()) +
+                active.items.mapIndexed { i, it -> ExTile(i, it.exercise, loggedOf(it.exercise).size, it.sets) }
+            ExerciseStrip(tiles, sel, onSelect = { current = it }, onAdd = { picking = -1 })
             Box(Modifier.fillMaxWidth().height(1.dp).background(Ink.Hairline))
 
+            // Swipe left/right on the exercise to go to the next/previous one.
+            val order = tiles.map { it.index }
             LazyColumn(
-                Modifier.weight(1f),
-                contentPadding = PaddingValues(start = Margin, end = Margin, top = 8.dp, bottom = if (rest != null) 150.dp else 40.dp),
+                Modifier.weight(1f).pointerInput(order, sel) {
+                    var dx = 0f
+                    detectHorizontalDragGestures(onDragStart = { dx = 0f }, onDragEnd = {
+                        val pos = order.indexOf(sel)
+                        if (dx < -120f && pos < order.lastIndex) current = order[pos + 1]
+                        if (dx > 120f && pos > 0) current = order[pos - 1]
+                    }) { _, d -> dx += d }
+                },
+                contentPadding = PaddingValues(start = Margin, end = Margin, top = 8.dp, bottom = 24.dp),
             ) {
-                lastWorkoutLine(data, active)?.let { line ->
-                    item { Text(line, style = T.Footnote, color = Ink.TextMid, modifier = Modifier.padding(top = 4.dp)) }
-                }
                 val warmups = Planner.warmups(data.program, active.date)
-                if (warmups.isNotEmpty() && sel != -1) item {
-                    CollapsedRow("Warm-up", 0, 0) { current = -1 }
-                } else if (warmups.isNotEmpty()) item {
+                if (warmups.isNotEmpty() && sel == -1) item {
                     WarmupBlock(warmups.map { w -> w.exercise to listOfNotNull((w.repMax ?: w.repMin)?.let { "$it reps" }, w.notes.ifBlank { null }).joinToString(" · ") })
                 }
 
                 itemsIndexed(active.items, key = { i, it -> "$i-${it.exercise}" }) { i, item ->
-                    if (i != sel) {
-                        CollapsedRow(item.exercise, loggedOf(item.exercise).size, item.sets) { current = i }
-                        return@itemsIndexed
-                    }
+                    if (i != sel) return@itemsIndexed
                     val ex = data.exercise(item.exercise)
                     val loadType = ex?.loadType ?: LoadType.WEIGHT
                     val logged = loggedOf(item.exercise)
@@ -248,16 +256,42 @@ fun WorkoutScreen(repo: Repository, state: AppState, onLeave: () -> Unit) {
                         }
                     }
                 }
+                // Fills the space under the list with something useful: how the session is going.
                 item {
-                    Spacer(Modifier.height(24.dp))
-                    PillButton("Add exercise", { picking = -1 }, Modifier.fillMaxWidth())
+                    val volume = mine.sumOf { (it.weightLb ?: 0.0) * (it.reps ?: 0) }
+                    val exercisesDone = active.items.count { loggedOf(it.exercise).size >= it.sets }
+                    SessionSummary(doneSets, totalSets, volume, exercisesDone, active.items.size, lastWorkoutLine(data, active))
                 }
+            }
+
+            // Bottom bar: back, the one big action (log the next set / go to the next exercise / finish), Finish.
+            val selItem = active.items.getOrNull(sel)
+            val nextSet = selItem?.let { it -> (1..it.sets).firstOrNull { s -> loggedOf(it.exercise)[s] == null } }
+            val nextOpen = active.items.indices.firstOrNull { j -> j != sel && loggedOf(active.items[j].exercise).size < active.items[j].sets }
+            val (mainLabel, mainAction) = when {
+                sel == -1 && active.items.isNotEmpty() -> "Start ${active.items[firstOpen].exercise}" to { current = firstOpen }
+                selItem != null && nextSet != null -> {
+                    val p = planFor(sel, nextSet)
+                    val what = listOfNotNull(p.weightLb?.let { fmtNum(it) }, p.reps?.toString()).joinToString(" × ")
+                    ("Log set $nextSet" + if (what.isNotEmpty()) "  ·  $what" else "") to { complete(sel, nextSet) }
+                }
+                nextOpen != null -> "Next: ${active.items[nextOpen].exercise}" to { current = nextOpen }
+                else -> "Finish workout" to { finishing = true }
+            }
+            rest?.let { r -> RestBar(r.endsAt, r.totalSec, r.label, Modifier, insetForNavBar = false) }
+            Box(Modifier.fillMaxWidth().height(1.dp).background(Ink.Hairline))
+            Row(
+                Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Pressable(onLeave, Modifier.size(52.dp), shape = CircleShape) { Text("‹", style = T.Title2, color = Ink.Text) }
+                PillButton(mainLabel, mainAction, Modifier.weight(1f), style = Btn.Primary, height = 52.dp)
+                if (mainLabel != "Finish workout") PillButton("Finish", { finishing = true }, Modifier, height = 52.dp)
             }
         }
 
-        rest?.let { r ->
-            RestBar(r.endsAt, r.totalSec, r.label, Modifier.align(Alignment.BottomCenter))
-        }
+
 
         prToast?.let { msg ->
             Row(
@@ -818,26 +852,76 @@ fun SwitchRow(label: String, on: Boolean, onChange: (Boolean) -> Unit) {
     }
 }
 
+/** Under the exercises: sets, volume and exercises done so far, and how last time compares. */
+@Composable
+private fun SessionSummary(sets: Int, totalSets: Int, volumeLb: Double, exDone: Int, exTotal: Int, lastLine: String?) {
+    Column(Modifier.fillMaxWidth().padding(top = 28.dp)) {
+        Text("THIS SESSION", style = T.Caption.copy(letterSpacing = 0.8.sp), color = Ink.TextDim)
+        Row(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+            listOf("$sets/$totalSets" to "Sets", "%,d".format(Math.round(volumeLb)) + " lb" to "Volume", "$exDone/$exTotal" to "Exercises").forEach { (v, l) ->
+                Column(Modifier.weight(1f)) {
+                    Text(v, style = T.Title2.copy(fontWeight = FontWeight.SemiBold), color = Ink.Text)
+                    Text(l, style = T.Footnote, color = Ink.TextDim)
+                }
+            }
+        }
+        if (lastLine != null) Text(lastLine, style = T.Footnote, color = Ink.TextDim, modifier = Modifier.padding(top = 12.dp))
+    }
+}
+
+private data class ExTile(val index: Int, val name: String, val done: Int, val total: Int)
+
 /**
- * An exercise that isn't open: one line with its name, sets done and a small progress bar.
- * Tapping it opens it (and closes the one that was open), so the list stays short.
+ * Exercises in one row that scrolls sideways (MacroFactor/Hevy style). Each card has its number inside
+ * a ring that fills red as sets are logged; the open one is lighter with a white outline. "+" adds one.
  */
 @Composable
-private fun CollapsedRow(name: String, done: Int, total: Int, onOpen: () -> Unit) {
-    val complete = total > 0 && done >= total
-    Column(
-        Modifier.fillMaxWidth().clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onOpen),
+private fun ExerciseStrip(tiles: List<ExTile>, selected: Int, onSelect: (Int) -> Unit, onAdd: () -> Unit) {
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    LaunchedEffect(selected) {
+        val pos = tiles.indexOfFirst { it.index == selected }
+        if (pos >= 0) listState.animateScrollToItem((pos - 1).coerceAtLeast(0))
+    }
+    androidx.compose.foundation.lazy.LazyRow(
+        state = listState,
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 54.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(name, style = T.Headline.copy(fontWeight = FontWeight.Medium), color = if (complete) Ink.TextDim else Ink.Text, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (total > 0) {
-                Row(Modifier.width(54.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                    repeat(total) { k -> Box(Modifier.weight(1f).height(4.dp).clip(Pill).background(if (k < done) Ink.Accent else Ink.SurfaceHi)) }
+        items(tiles.size) { k ->
+            val t = tiles[k]
+            val on = t.index == selected
+            val complete = t.total > 0 && t.done >= t.total
+            Pressable(
+                { onSelect(t.index) }, Modifier.width(132.dp).height(58.dp),
+                fill = if (on) Ink.SurfaceHi else Ink.Surface, border = if (on) Ink.Text else Color.Transparent, borderWidth = 1.5.dp,
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                Row(Modifier.padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(30.dp), contentAlignment = Alignment.Center) {
+                        Canvas(Modifier.fillMaxSize()) {
+                            val stroke = 2.5.dp.toPx()
+                            drawCircle(Ink.Line, style = androidx.compose.ui.graphics.drawscope.Stroke(stroke))
+                            if (t.total > 0 && t.done > 0) drawArc(
+                                if (complete) Ink.Accent else Ink.Accent, -90f, 360f * t.done / t.total, false,
+                                style = androidx.compose.ui.graphics.drawscope.Stroke(stroke, cap = StrokeCap.Round),
+                                topLeft = Offset(stroke / 2, stroke / 2), size = androidx.compose.ui.geometry.Size(size.width - stroke, size.height - stroke),
+                            )
+                        }
+                        if (complete) Icon(Icons.Default.Check, null, tint = Ink.Accent, modifier = Modifier.size(16.dp))
+                        else Text(if (t.index < 0) "W" else "${t.index + 1}", style = T.Caption.copy(fontWeight = FontWeight.SemiBold), color = if (on) Ink.Text else Ink.TextMid)
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        t.name, style = T.Caption.copy(fontSize = 12.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium, lineHeight = 14.sp),
+                        color = if (on) Ink.Text else if (complete) Ink.TextDim else Ink.TextMid, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    )
                 }
-                Text(if (complete) "Done" else "$done/$total", style = T.Footnote, color = Ink.TextDim, textAlign = TextAlign.End, modifier = Modifier.width(44.dp))
             }
-            Text("˅", style = T.Subhead, color = Ink.TextDim, modifier = Modifier.padding(start = 8.dp))
         }
-        Box(Modifier.fillMaxWidth().height(1.dp).background(Ink.Hairline))
+        item {
+            Pressable(onAdd, Modifier.width(58.dp).height(58.dp), fill = Color.Transparent, border = Ink.Line) {
+                Text("+", style = T.Title2, color = Ink.TextMid)
+            }
+        }
     }
 }

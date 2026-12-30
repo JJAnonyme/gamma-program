@@ -89,7 +89,13 @@ fun ProgressionScreen(
     val thisMonth = sessions.count { YearMonth.from(it.date) == YearMonth.from(today) }
 
     var weightDialog by remember { mutableStateOf<BodyWeight?>(null) }
-    Column(Modifier.fillMaxSize().background(Ink.Black).verticalScroll(scroll).padding(bottom = 40.dp)) {
+    // One section at a time instead of one long page.
+    val sections = listOf("volume" to "Volume", "muscles" to "Muscles") +
+        (if (state.climbingOn) listOf("climbing" to "Climbing") else emptyList()) + listOf("weight" to "Weight")
+    var section by remember { mutableStateOf("volume") }
+    if (sections.none { it.first == section }) section = "volume"
+    Box(Modifier.fillMaxSize().background(Ink.Black)) {
+    Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(bottom = 90.dp)) {
         Row(verticalAlignment = Alignment.Bottom) {
             Box(Modifier.weight(1f)) { LargeTitle("Progression") }
             PillButton(
@@ -104,12 +110,6 @@ fun ProgressionScreen(
             StatTile(thisMonth.toString(), "This month", Modifier.weight(1f))
         }
 
-        // One section at a time instead of one long page.
-        val sections = listOf("volume" to "Volume", "muscles" to "Muscles") +
-            (if (state.climbingOn) listOf("climbing" to "Climbing") else emptyList()) + listOf("weight" to "Weight")
-        var section by remember { mutableStateOf("volume") }
-        if (sections.none { it.first == section }) section = "volume"
-        Segmented(sections, section, { section = it }, Modifier.padding(horizontal = Margin).padding(top = 14.dp))
 
         when (section) {
             "volume" -> {
@@ -132,6 +132,14 @@ fun ProgressionScreen(
                 BodyWeightCard(state, today) { weightDialog = it }
             }
         }
+    }
+
+    // Section switcher at the bottom, in thumb reach.
+    Box(
+        Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+            .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Ink.Black.copy(alpha = 0f), Ink.Black, Ink.Black)))
+            .padding(start = Margin, end = Margin, top = 18.dp, bottom = 12.dp),
+    ) { Segmented(sections, section, { section = it }) }
     }
 
     weightDialog?.let { d ->
