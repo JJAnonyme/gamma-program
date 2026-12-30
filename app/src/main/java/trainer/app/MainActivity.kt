@@ -124,6 +124,10 @@ class MainActivity : ComponentActivity() {
                                 containerColor = Ink.Black,
                                 bottomBar = {
                                     Column {
+                                        // During a workout you can still use the other tabs; this bar brings you back.
+                                        val restNow by RestTimer.state.collectAsStateWithLifecycle()
+                                        val act = state.active
+                                        if (act != null && restNow == null) trainer.app.ui.MiniWorkoutBar(act) { inWorkout = true }
                                         Box(Modifier.fillMaxWidth().height(1.dp).background(Ink.Line))
                                         NavigationBar(containerColor = Ink.Black, tonalElevation = 0.dp) {
                                             val colors = NavigationBarItemDefaults.colors(

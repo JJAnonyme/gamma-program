@@ -53,6 +53,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -186,7 +187,8 @@ fun WorkoutScreen(repo: Repository, state: AppState, onLeave: () -> Unit) {
             // Swipe left/right on the exercise to go to the next/previous one.
             val order = tiles.map { it.index }
             LazyColumn(
-                Modifier.weight(1f).pointerInput(order, sel) {
+                verticalArrangement = Arrangement.Bottom,
+                modifier = Modifier.weight(1f).pointerInput(order, sel) {
                     var dx = 0f
                     detectHorizontalDragGestures(onDragStart = { dx = 0f }, onDragEnd = {
                         val pos = order.indexOf(sel)
@@ -196,6 +198,12 @@ fun WorkoutScreen(repo: Repository, state: AppState, onLeave: () -> Unit) {
                 },
                 contentPadding = PaddingValues(start = Margin, end = Margin, top = 8.dp, bottom = 24.dp),
             ) {
+                // How the session is going, above the exercise (the exercise sits at the bottom, nearest the thumb).
+                item {
+                    val volume = mine.sumOf { (it.weightLb ?: 0.0) * (it.reps ?: 0) }
+                    val exercisesDone = active.items.count { loggedOf(it.exercise).size >= it.sets }
+                    SessionSummary(doneSets, totalSets, volume, exercisesDone, active.items.size, lastWorkoutLine(data, active))
+                }
                 val warmups = Planner.warmups(data.program, active.date)
                 if (warmups.isNotEmpty() && sel == -1) item {
                     WarmupBlock(warmups.map { w -> w.exercise to listOfNotNull((w.repMax ?: w.repMin)?.let { "$it reps" }, w.notes.ifBlank { null }).joinToString(" · ") })
@@ -211,6 +219,7 @@ fun WorkoutScreen(repo: Repository, state: AppState, onLeave: () -> Unit) {
                     val range = if (item.repMin != null && item.repMax != null && item.repMin != item.repMax) "${item.repMin}–${item.repMax}$unit" else "${item.repMax ?: item.repMin ?: "?"}$unit"
                     ExerciseBlock(
                         title = item.exercise,
+                        muscles = ex?.muscleGroup?.takeIf { it.isNotBlank() }?.let { trainer.core.Muscles.primary(it) to trainer.core.Muscles.secondary(it) },
                         meta = "${item.sets} × $range  ·  Rest ${mmss(Planner.restSeconds(item, ex).toLong())}",
                         tag = when {
                             !pre.progressed -> null
@@ -256,12 +265,6 @@ fun WorkoutScreen(repo: Repository, state: AppState, onLeave: () -> Unit) {
                         }
                     }
                 }
-                // Fills the space under the list with something useful: how the session is going.
-                item {
-                    val volume = mine.sumOf { (it.weightLb ?: 0.0) * (it.reps ?: 0) }
-                    val exercisesDone = active.items.count { loggedOf(it.exercise).size >= it.sets }
-                    SessionSummary(doneSets, totalSets, volume, exercisesDone, active.items.size, lastWorkoutLine(data, active))
-                }
             }
 
             // Bottom bar: back, the one big action (log the next set / go to the next exercise / finish), Finish.
@@ -281,7 +284,7 @@ fun WorkoutScreen(repo: Repository, state: AppState, onLeave: () -> Unit) {
             rest?.let { r -> RestBar(r.endsAt, r.totalSec, r.label, Modifier, insetForNavBar = false) }
             Box(Modifier.fillMaxWidth().height(1.dp).background(Ink.Hairline))
             Row(
-                Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 10.dp),
+                Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 22.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -531,6 +534,7 @@ private fun WarmupBlock(lines: List<Pair<String, String>>) {
 private fun ExerciseBlock(
     title: String,
     meta: String,
+    muscles: Pair<List<String>, List<String>>?,
     tag: String?,
     lastTime: String?,
     canRemove: Boolean,
@@ -552,6 +556,16 @@ private fun ExerciseBlock(
                         Tag(tag)
                     }
                 }
+                // Main muscles in grey, helpers dimmer.
+                if (muscles != null && muscles.first.isNotEmpty()) Text(
+                    androidx.compose.ui.text.buildAnnotatedString {
+                        withStyle(androidx.compose.ui.text.SpanStyle(color = Ink.TextMid)) { append(muscles.first.joinToString(", ")) }
+                        if (muscles.second.isNotEmpty()) withStyle(androidx.compose.ui.text.SpanStyle(color = Ink.TextDim)) {
+                            append("   +  " + muscles.second.joinToString(", "))
+                        }
+                    },
+                    style = T.Footnote, modifier = Modifier.padding(top = 4.dp),
+                )
             }
             Box {
                 Pressable({ menu = true }, Modifier.size(36.dp), shape = CircleShape, fill = Color.Transparent) {
@@ -621,7 +635,7 @@ private fun SetRow(
         isNext -> Ink.SurfaceHi
         else -> Ink.Surface
     }
-    Row(Modifier.fillMaxWidth().height(52.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().height(60.dp), verticalAlignment = Alignment.CenterVertically) {
         Text("$set", style = T.Headline, color = if (isNext) Ink.Text else Ink.TextDim, modifier = Modifier.width(Cols.Set))
         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
             Text(previous, style = T.Subhead, color = Ink.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
@@ -639,12 +653,12 @@ private fun SetRow(
         if (loadType == LoadType.TIME) {
             Spacer(Modifier.width(Cols.Weight))
         } else {
-            Pressable(onWeight, Modifier.width(Cols.Weight).height(38.dp), shape = RoundedCornerShape(10.dp), fill = cellFill) {
+            Pressable(onWeight, Modifier.width(Cols.Weight).height(46.dp), shape = RoundedCornerShape(10.dp), fill = cellFill) {
                 Text(wText, style = T.Headline.copy(fontWeight = if (isNext) FontWeight.SemiBold else FontWeight.Medium), color = valueColor)
             }
         }
         Spacer(Modifier.width(Cols.Gap))
-        Pressable(onReps, Modifier.width(Cols.Reps).height(38.dp), shape = RoundedCornerShape(10.dp), fill = cellFill) {
+        Pressable(onReps, Modifier.width(Cols.Reps).height(46.dp), shape = RoundedCornerShape(10.dp), fill = cellFill) {
             Text(reps?.toString() ?: "—", style = T.Headline.copy(fontWeight = if (isNext) FontWeight.SemiBold else FontWeight.Medium), color = valueColor)
         }
         Spacer(Modifier.width(Cols.Gap))
@@ -659,7 +673,7 @@ private fun SetRow(
 private fun CheckCircle(done: Boolean, active: Boolean, onClick: () -> Unit) {
     Pressable(
         onClick,
-        Modifier.size(38.dp),
+        Modifier.size(44.dp),
         shape = CircleShape,
         fill = when {
             done -> Ink.Accent
@@ -855,7 +869,7 @@ fun SwitchRow(label: String, on: Boolean, onChange: (Boolean) -> Unit) {
 /** Under the exercises: sets, volume and exercises done so far, and how last time compares. */
 @Composable
 private fun SessionSummary(sets: Int, totalSets: Int, volumeLb: Double, exDone: Int, exTotal: Int, lastLine: String?) {
-    Column(Modifier.fillMaxWidth().padding(top = 28.dp)) {
+    Column(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp)) {
         Text("THIS SESSION", style = T.Caption.copy(letterSpacing = 0.8.sp), color = Ink.TextDim)
         Row(Modifier.fillMaxWidth().padding(top = 8.dp)) {
             listOf("$sets/$totalSets" to "Sets", "%,d".format(Math.round(volumeLb)) + " lb" to "Volume", "$exDone/$exTotal" to "Exercises").forEach { (v, l) ->
@@ -922,6 +936,28 @@ private fun ExerciseStrip(tiles: List<ExTile>, selected: Int, onSelect: (Int) ->
             Pressable(onAdd, Modifier.width(58.dp).height(58.dp), fill = Color.Transparent, border = Ink.Line) {
                 Text("+", style = T.Title2, color = Ink.TextMid)
             }
+        }
+    }
+}
+
+/** Shown above the tabs while a workout is open in the background: tap to go back to it. */
+@Composable
+fun MiniWorkoutBar(active: ActiveSession, onOpen: () -> Unit) {
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(active.paused) {
+        while (!active.paused) {
+            now = System.currentTimeMillis()
+            delay(1000)
+        }
+    }
+    val sec = active.elapsedMs(now) / 1000
+    val clock = if (sec >= 3600) "%d:%02d:%02d".format(sec / 3600, sec / 60 % 60, sec % 60) else "%d:%02d".format(sec / 60, sec % 60)
+    Pressable(onOpen, Modifier.padding(horizontal = 12.dp, vertical = 8.dp).fillMaxWidth().height(52.dp), shape = Pill, contentAlignment = Alignment.CenterStart) {
+        Row(Modifier.padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(8.dp).clip(CircleShape).background(Ink.Accent))
+            Text("Workout ${active.workout}", style = T.Headline, color = Ink.Text, modifier = Modifier.padding(start = 10.dp).weight(1f))
+            Text(clock, style = T.Headline.copy(fontWeight = FontWeight.Normal), color = Ink.TextMid)
+            Text("   Resume ›", style = T.Subhead, color = Ink.Text)
         }
     }
 }

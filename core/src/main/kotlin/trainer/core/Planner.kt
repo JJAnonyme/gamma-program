@@ -148,11 +148,11 @@ object Planner {
     private fun regionShare(data: TrainingData, w: String, day: LocalDate): Map<String, Double> {
         val counts = mutableMapOf<String, Double>()
         for (row in workoutRows(data.program, w, day)) {
-            val parts = Muscles.parts(data.exercise(row.exercise)?.muscleGroup ?: continue)
+            val parts = Muscles.weighted(data.exercise(row.exercise)?.muscleGroup ?: continue)
             val seen = mutableSetOf<String>()
-            parts.forEachIndexed { k, m ->
-                val r = Muscles.region(m) ?: return@forEachIndexed
-                if (seen.add(r)) counts[r] = (counts[r] ?: 0.0) + row.sets * (if (k == 0) 1.0 else 0.5)
+            parts.forEach { (m, w) ->
+                val r = Muscles.region(m) ?: return@forEach
+                if (seen.add(r)) counts[r] = (counts[r] ?: 0.0) + row.sets * w
             }
         }
         val total = counts.values.sum().coerceAtLeast(1e-9)

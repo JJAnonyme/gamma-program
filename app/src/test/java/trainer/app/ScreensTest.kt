@@ -1,5 +1,8 @@
 package trainer.app
 
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.unit.dp
 import app.cash.paparazzi.DeviceConfig
 import app.cash.paparazzi.Paparazzi
 import org.junit.Rule
@@ -39,7 +42,7 @@ class ScreensTest {
                 listOf("C", 1, "Goblet squat", 3, 6, 10, "", "main", ""),
                 listOf("*", 0, "Wall slide", 1, 10, 10, "", "warmup", ""),
             ),
-            Tabs.EXERCISES to g(listOf("name", "load_type", "default_rest_sec", "increment_lb", "cues", "muscle_group", "equipment"), listOf("DB RDL", "weight", 120, 5, "Hinge from the hips, flat back.", "Hamstrings / Glutes", "Dumbbells"), listOf("Calf raise (1-leg)", "weight", 60, 5, "Drive through the big toe.", "Calves", "Dumbbell"), listOf("Close-grip bench", "weight", 120, 5, "", "Chest / Triceps", "Barbell, bench"), listOf("Bulgarian split squat", "weight", 90, 5, "", "Quads / Glutes", "Dumbbells")),
+            Tabs.EXERCISES to g(listOf("name", "load_type", "default_rest_sec", "increment_lb", "cues", "muscle_group", "equipment"), listOf("DB RDL", "weight", 120, 5, "Hinge from the hips, flat back.", "Hamstrings, Glutes / Lower back, Adductors", "Dumbbells"), listOf("Calf raise (1-leg)", "weight", 60, 5, "Drive through the big toe.", "Calves", "Dumbbell"), listOf("Close-grip bench", "weight", 120, 5, "", "Chest / Triceps", "Barbell, bench"), listOf("Bulgarian split squat", "weight", 90, 5, "", "Quads / Glutes", "Dumbbells")),
             Tabs.SESSIONS to g(listOf("session_id", "date", "workout", "status"), listOf("2026-12-09-1", "2026-12-09", "B", "done"), listOf("2026-12-16-1", "2026-12-16", "A", "done")),
             Tabs.LOG to g(
                 listOf("session_id", "date", "exercise", "set", "weight_lb", "reps"),
@@ -54,6 +57,21 @@ class ScreensTest {
     fun today() {
         val repo = Repository(paparazzi.context)
         paparazzi.snapshot { Themed { TodayScreen(repo, AppState(data = data, settings = Settings("x", "y", "Home gym")), onOpenWorkout = {}) } }
+    }
+
+    @Test
+    fun historyDuringWorkout() {
+        val active = ActiveSession.start(data, "B", LocalDate.parse("2026-12-18"), "Home gym", "18:02", nowMs = System.currentTimeMillis() - 23 * 60_000L - 41_000L)
+        paparazzi.snapshot {
+            Themed {
+                androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()) {
+                    HistoryScreen(null, AppState(data = data, active = active), today = LocalDate.parse("2026-12-17"))
+                    androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.align(androidx.compose.ui.Alignment.BottomCenter).padding(bottom = 80.dp)) {
+                        trainer.app.ui.MiniWorkoutBar(active) {}
+                    }
+                }
+            }
+        }
     }
 
     @Test

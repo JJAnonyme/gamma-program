@@ -73,4 +73,13 @@ class ClockTest {
         a = a.togglePause(121_000) // paused for 60 s
         assertEquals(90_000, a.elapsedMs(151_000))
     }
+
+    @Test
+    fun primaryAndSecondaryMuscles() {
+        assertEquals(listOf("Hamstrings", "Glutes"), Muscles.primary("Hamstrings, Glutes / Lower back, Adductors"))
+        assertEquals(listOf("Lower back", "Adductors"), Muscles.secondary("Hamstrings, Glutes / Lower back, Adductors"))
+        assertEquals(listOf("Calves"), Muscles.primary("Calves / Plyometric"))
+        assertEquals(emptyList(), Muscles.secondary("Calves / Plyometric"))
+        assertEquals(listOf("Triceps"), Muscles.primary("Triceps"))
+    }
 }

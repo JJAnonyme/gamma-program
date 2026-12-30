@@ -18,7 +18,7 @@ object Muscles {
     private val map = mapOf(
         "chest" to "Chest",
         "lats" to "Back", "mid back" to "Back", "upper back" to "Back", "upper traps" to "Back", "lower traps" to "Back", "back" to "Back",
-        "rear delts" to "Shoulders", "side delts" to "Shoulders", "front delts" to "Shoulders", "rotator cuff" to "Shoulders",
+        "lower back" to "Back", "rear delts" to "Shoulders", "side delts" to "Shoulders", "front delts" to "Shoulders", "rotator cuff" to "Shoulders",
         "serratus" to "Shoulders", "shoulders" to "Shoulders",
         "triceps" to "Arms", "biceps" to "Arms", "forearms" to "Arms",
         "quads" to "Legs", "hamstrings" to "Legs", "glutes" to "Legs", "calves" to "Legs", "shins" to "Legs",
@@ -26,8 +26,20 @@ object Muscles {
         "core" to "Core", "hip flexors" to "Core", "abs" to "Core", "obliques" to "Core",
     )
 
-    fun parts(muscleGroup: String): List<String> =
-        muscleGroup.split("/", ",").map { it.trim() }.filter { it.isNotEmpty() && !it.equals("plyometric", true) }
+    fun parts(muscleGroup: String): List<String> = weighted(muscleGroup).map { it.first }
+
+    /**
+     * muscle_group is "Primary, Primary / Secondary, Secondary": muscles before the "/" are the main
+     * targets (a full set each), after it the helpers (half a set). "Plyometric" is a tag, not a muscle.
+     */
+    fun weighted(muscleGroup: String): List<Pair<String, Double>> {
+        val halves = muscleGroup.split("/", limit = 2)
+        fun list(s: String?) = s.orEmpty().split(",", "/").map { it.trim() }.filter { it.isNotEmpty() && !it.equals("plyometric", true) }
+        return list(halves.getOrNull(0)).map { it to 1.0 } + list(halves.getOrNull(1)).map { it to 0.5 }
+    }
+
+    fun primary(muscleGroup: String) = weighted(muscleGroup).filter { it.second == 1.0 }.map { it.first }
+    fun secondary(muscleGroup: String) = weighted(muscleGroup).filter { it.second < 1.0 }.map { it.first }
 
     fun region(muscle: String): String? = map[muscle.lowercase()]
 
@@ -39,12 +51,11 @@ object Muscles {
         val muscles = linkedMapOf<String, Double>()
         for (s in logs) {
             if (s.date < from || s.date > to || s.reps == null) continue
-            val parts = parts(byName[s.exercise.lowercase()]?.muscleGroup ?: continue)
+            val parts = weighted(byName[s.exercise.lowercase()]?.muscleGroup ?: continue)
             val seenRegions = mutableSetOf<String>()
-            parts.forEachIndexed { i, m ->
-                val w = if (i == 0) 1.0 else 0.5
+            parts.forEach { (m, w) ->
                 muscles[m] = (muscles[m] ?: 0.0) + w
-                val r = region(m) ?: return@forEachIndexed
+                val r = region(m) ?: return@forEach
                 // A set counts once per region, at its strongest weight.
                 if (seenRegions.add(r)) regions[r] = regions.getValue(r) + w
             }

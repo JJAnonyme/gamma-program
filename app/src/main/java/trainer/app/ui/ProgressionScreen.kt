@@ -95,7 +95,7 @@ fun ProgressionScreen(
     var section by remember { mutableStateOf("volume") }
     if (sections.none { it.first == section }) section = "volume"
     Box(Modifier.fillMaxSize().background(Ink.Black)) {
-    Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(bottom = 90.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(bottom = 100.dp)) {
         Row(verticalAlignment = Alignment.Bottom) {
             Box(Modifier.weight(1f)) { LargeTitle("Progression") }
             PillButton(
@@ -138,8 +138,8 @@ fun ProgressionScreen(
     Box(
         Modifier.align(Alignment.BottomCenter).fillMaxWidth()
             .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Ink.Black.copy(alpha = 0f), Ink.Black, Ink.Black)))
-            .padding(start = Margin, end = Margin, top = 18.dp, bottom = 12.dp),
-    ) { Segmented(sections, section, { section = it }) }
+            .padding(start = Margin, end = Margin, top = 18.dp, bottom = 24.dp),
+    ) { PillTabs(sections, section, { section = it }) }
     }
 
     weightDialog?.let { d ->

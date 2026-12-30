@@ -176,7 +176,7 @@ fun TodayScreen(repo: Repository, state: AppState, onOpenWorkout: () -> Unit) {
         Box(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                 .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Ink.Black.copy(alpha = 0f), Ink.Black, Ink.Black)))
-                .padding(start = Margin, end = Margin, top = 20.dp, bottom = 12.dp),
+                .padding(start = Margin, end = Margin, top = 20.dp, bottom = 24.dp),
         ) { PillButton(label, action, Modifier.fillMaxWidth(), style = Btn.Primary, height = 56.dp) }
     }
     }
