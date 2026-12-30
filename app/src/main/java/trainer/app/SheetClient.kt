@@ -22,9 +22,9 @@ data class StravaStatus(val connected: Boolean, val configured: Boolean, val ath
  * One POST both writes pending ops and reads every tab back. No Google Cloud project is needed:
  * the script runs as the sheet's owner and checks a shared token.
  */
-class SheetClient(private val url: String, private val token: String) {
+class SheetClient(private val url: String, private val token: String) : SheetBackend {
 
-    fun sync(ops: List<Op>): SyncResult {
+    override fun sync(ops: List<Op>): SyncResult {
         val body = JSONObject()
             .put("token", token)
             .put("ops", JSONArray(ops.map { op ->
@@ -55,7 +55,7 @@ class SheetClient(private val url: String, private val token: String) {
     }
 
     /** Sends one photo; the script saves it to Drive and links it in the row's photo column. */
-    fun uploadPhoto(tab: String, key: String, jpeg: ByteArray) {
+    override fun uploadPhoto(tab: String, key: String, jpeg: ByteArray) {
         val body = JSONObject().put("action", "photo").put("token", token).put("tab", tab).put("key", key)
             .put("mime", "image/jpeg").put("base64", android.util.Base64.encodeToString(jpeg, android.util.Base64.NO_WRAP))
         val json = JSONObject(post(body.toString()))

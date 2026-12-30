@@ -1,47 +1,47 @@
-# Sharing Gamma Program with a friend (plan)
+# Sharing Gamma Program with a friend
 
-Everyone gets **their own copy of everything that holds data**, and **shares only the app**.
-Nothing about one person's training is ever visible to another.
+Everyone shares **the app** and keeps **their own data**: each friend signs in with Google and the app makes a
+sheet, "Gamma Program Data", in *their* Google Drive. Nothing about one person's training is visible to another.
 
-| Piece | Shared or per person | How |
-|---|---|---|
-| The app (APK) | Shared | Same download, same automatic updates |
-| Google Sheet + its Apps Script | Per person | Each friend makes a copy of a blank template sheet |
-| Program, schedule, gyms, injuries | Per person | Lives in their own sheet |
-| AI coaching | Per person | Their own Claude, with their own Google Sheets connector |
-| Strava (later) | Per person | Each signs in to their own Strava account |
+| Piece | Shared or per person |
+|---|---|
+| The app and its updates | Shared: same download, the in-app Update button reads this repo's releases |
+| Google Sheet | Per person: made by the app in their Drive on first sign-in, with a starter program |
+| AI coaching | Per person: their own Claude with the Google Drive connector, set up by `docs/FRIEND_SETUP.md` |
+| Strava | Not yet for friends (needs the Apps Script); kept in the app for later |
 
-## 1. Getting the app and its updates
+**To share:** send the friend `docs/FRIEND_SETUP.md` (or its GitHub link). They give it to their Claude and say
+"Set me up"; it walks them through installing, signing in, the setup interview and their first program.
 
-The repository holds code only (no workout data), so the simplest route is to **make it public**.
-Then anyone can download the APK from the releases page and the in-app updater needs no GitHub token.
-If it stays private, each friend would need you to add them as a collaborator and create their own token,
-which is clumsy.
+## One-time Google Cloud setup (app owner, about 10 minutes)
 
-The signing key is in the repo on purpose (so updates install over each other). With a public repo anyone
-could sign an APK with it, but the app only ever updates itself from this repository's releases, so
-that doesn't reach your phone or a friend's.
+Sign in with Google only works once the app is registered with Google. Do this once, in a browser:
 
-## 2. Their own sheet, in about 3 minutes
+1. Go to **console.cloud.google.com**, create a project (e.g. "Gamma Program").
+2. **APIs & Services → Library**: enable **Google Sheets API** and **Google Drive API**.
+3. **Google Auth Platform → Branding** (the OAuth consent screen): app name "Gamma Program", your support
+   email, developer contact email. **Audience**: External, then **Publish app** (to "In production").
+   The app only asks for `drive.file` (files it made itself), which Google treats as non-sensitive, so no
+   review is needed. In "Testing" mode only listed test users can sign in and access expires every 7 days.
+4. **Data access**: add the scope `.../auth/drive.file`.
+5. **Clients → Create client → Android**: package name `trainer.app`, SHA-1 certificate fingerprint of the
+   signing key. For `app/signing.keystore`:
+   `2D:7A:16:39:7C:E6:DC:DC:EB:A3:38:21:EB:A8:D9:CB:DC:8C:2D:81`
+   (if the signing key changes, add the new SHA-1 here, or sign-in stops working).
 
-1. A **blank template** sheet: same tabs and headers as yours, no data, a starter program and a
-   sample schedule, with `Code.gs` already bound to it. A Google Sheets copy includes its bound
-   script, so a friend gets the backend just by copying the sheet.
-2. Friend: **File → Make a copy**, then **Extensions → Apps Script → Run `setup`** (approves access once),
-   then **Deploy → Web app** (Execute as: Me, Access: Anyone).
-3. Planned improvement: `setup` builds a **connection link**
-   (`gammaprogram://connect?url=…&token=…`) and shows it as a link and a QR code. Opening it on the phone
-   fills in Settings automatically, with nothing to copy and paste.
+Nothing from this goes into the app or the repo: Google recognises the app by its package name and signature.
 
-## 3. App changes needed before sharing
+## How the two connection modes differ
 
-- **First-run screen:** "Connect your sheet", with a link to the template and the steps above, instead of an empty Today screen.
-- **Units:** a lb/kg setting (now lb everywhere).
-- **Starter program:** a sensible default A/B/C in the template, which they or their Claude then change.
-- **No personal defaults:** check nothing of yours (gyms, exercises, notes) is built into the app; it all comes from the sheet.
-- **Setup guide** written for a non-technical friend, with screenshots.
+- **Sign in with Google** (friends): the app talks to the Sheets and Drive APIs directly with the person's own
+  access. Same rules as the script: upserts and deletes by key (`core/SheetPlan.kt`), dates as `yyyy-mm-dd`,
+  photos into a "Gamma Program Photos" folder. No Strava.
+- **Apps Script** (the original setup, Settings → "Use an Apps Script sheet instead"): `apps-script/Code.gs`
+  bound to the sheet, with Strava sync. See `apps-script/SETUP.md`.
 
-## 4. Open decisions (yours)
+## Safety
 
-- Make the repository public? (Recommended; it makes updates work for everyone with no tokens.)
-- Should friends be able to see each other's workouts (a shared leaderboard sheet)? Default: no.
+The repo is public and holds code only. The signing key is in the repo, so anyone could build an APK that
+installs as an update over this one; people should only install from this repo's releases page or the
+in-app Update button. A private signing key (kept as a GitHub Actions secret) closes this; switching needs
+everyone to reinstall once.

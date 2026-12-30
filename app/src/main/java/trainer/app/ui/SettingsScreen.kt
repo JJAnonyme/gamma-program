@@ -18,6 +18,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -52,17 +53,42 @@ fun SettingsScreen(repo: Repository?, state: AppState) {
     Column(Modifier.fillMaxSize().background(Ink.Black).verticalScroll(rememberScrollState()).padding(bottom = 40.dp)) {
         LargeTitle("Settings")
 
-        // ---------------------------------------------------------------- sheet
-        SectionHeader("Google Sheet")
-        Column(Modifier.padding(horizontal = Margin)) {
-            Field(url, { url = it }, Modifier.fillMaxWidth(), label = "Web app URL", placeholder = "https://script.google.com/macros/s/…/exec")
-            Spacer(Modifier.height(10.dp))
-            Field(token, { token = it }, Modifier.fillMaxWidth(), label = "Token", visualTransformation = PasswordVisualTransformation())
-            Spacer(Modifier.height(12.dp))
-            PillButton("Save and sync", { repo?.saveSettings(url, token) }, Modifier.fillMaxWidth())
+        // ---------------------------------------------------------------- account / sheet
+        val signIn = rememberGoogleSignIn(repo)
+        val signInStatus by (repo?.signIn ?: kotlinx.coroutines.flow.MutableStateFlow<String?>(null)).collectAsState()
+        var advanced by remember { mutableStateOf(false) }
+        val s = state.settings
+        if (!s.viaScript) SectionHeader("Google account")
+        if (s.viaGoogle) {
+            Group {
+                GroupRow("Signed in", s.googleAccount, value = "✓")
+                GroupRow("Open your sheet", "Gamma Program Data, in your Google Drive", chevron = true, onClick = {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://docs.google.com/spreadsheets/d/${s.sheetId}")))
+                })
+                GroupRow("Sign out", "Your workouts stay in your sheet and on this phone", onClick = { repo?.signOut() })
+            }
+            if (repo != null) SyncFooter(repo, state)
+        } else if (!s.viaScript) {
+            Column(Modifier.padding(horizontal = Margin)) {
+                PillButton("Sign in with Google", signIn, Modifier.fillMaxWidth(), style = Btn.Primary, height = 52.dp)
+            }
+            SectionFooter(signInStatus ?: "The app makes its own sheet, “Gamma Program Data”, in your Google Drive. It can only see the files it made.")
         }
-        SectionFooter("From the sheet's Apps Script (see SETUP.md). Everything is saved on this phone first and synced when online.")
-        if (repo != null) SyncFooter(repo, state)
+
+        if (s.viaScript || advanced) {
+            SectionHeader("Apps Script sheet")
+            Column(Modifier.padding(horizontal = Margin)) {
+                Field(url, { url = it }, Modifier.fillMaxWidth(), label = "Web app URL", placeholder = "https://script.google.com/macros/s/…/exec")
+                Spacer(Modifier.height(10.dp))
+                Field(token, { token = it }, Modifier.fillMaxWidth(), label = "Token", visualTransformation = PasswordVisualTransformation())
+                Spacer(Modifier.height(12.dp))
+                PillButton("Save and sync", { repo?.saveSettings(url, token) }, Modifier.fillMaxWidth())
+            }
+            SectionFooter("From the sheet's Apps Script (see apps-script/SETUP.md). Everything is saved on this phone first and synced when online.")
+            if (repo != null && s.viaScript) SyncFooter(repo, state)
+        } else if (!s.viaGoogle) {
+            Group { GroupRow("Use an Apps Script sheet instead", "Advanced", chevron = true, onClick = { advanced = true }) }
+        }
 
         // ---------------------------------------------------------------- what to track
         SectionHeader("Track")
@@ -76,7 +102,10 @@ fun SettingsScreen(repo: Repository?, state: AppState) {
 
         // ---------------------------------------------------------------- strava
         SectionHeader("Strava")
-        Group {
+        if (!s.viaScript) {
+            Group { GroupRow("Strava", "Not set up yet", value = "Later") }
+            SectionFooter("Strava sync (importing your runs and games, posting workouts) needs extra setup that isn't available with Google sign-in yet.")
+        } else Group {
             val st = state.strava
             when {
                 st?.connected == true -> {
@@ -84,7 +113,7 @@ fun SettingsScreen(repo: Repository?, state: AppState) {
                     GroupRow("Post workouts by default", value = if (state.settings.postToStrava) "On" else "Off", onClick = { repo?.setPostToStrava(!state.settings.postToStrava) })
                 }
                 else -> GroupRow(
-                    "Connect Strava", if (st?.configured == true) "Opens Strava to sign in" else "First add your Strava app keys to the sheet's script (SETUP.md)",
+                    "Connect Strava", if (st?.configured == true) "Opens Strava to sign in" else "First add your Strava app keys to the sheet's script (apps-script/SETUP.md)",
                     chevron = true,
                     onClick = {
                         if (state.settings.connected) context.startActivity(
@@ -94,7 +123,7 @@ fun SettingsScreen(repo: Repository?, state: AppState) {
                 )
             }
         }
-        SectionFooter(
+        if (s.viaScript) SectionFooter(
             state.strava?.error?.let { "Strava: $it" }
                 ?: "Posting is optional: the finish screen has a switch for each workout. Posted workouts include your sets in the description. Your Strava activities (runs, rides, games, climbs) are copied in within the hour.",
         )

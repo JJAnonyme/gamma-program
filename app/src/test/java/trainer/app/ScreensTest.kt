@@ -91,6 +91,22 @@ class ScreensTest {
     }
 
     @Test
+    fun welcome() {
+        val repo = Repository(paparazzi.context)
+        paparazzi.snapshot { Themed { TodayScreen(repo, AppState(), onOpenWorkout = {}) } }
+    }
+
+    @Test
+    fun settingsSignedOut() {
+        paparazzi.snapshot { Themed { SettingsScreen(null, AppState(data = data)) } }
+    }
+
+    @Test
+    fun settingsGoogle() {
+        paparazzi.snapshot { Themed { SettingsScreen(null, AppState(data = data, settings = Settings(googleAccount = "alex@gmail.com", sheetId = "abc"))) } }
+    }
+
+    @Test
     fun settings() {
         paparazzi.snapshot {
             Themed {

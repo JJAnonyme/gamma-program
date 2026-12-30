@@ -42,8 +42,13 @@ data class Settings(
     /** Settings toggles; null = automatic (on when the sheet already has climbing / other activities). */
     val showClimbing: Boolean? = null,
     val showActivities: Boolean? = null,
+    /** Sign in with Google: the account and the sheet the app made in its Drive. */
+    val googleAccount: String = "",
+    val sheetId: String = "",
 ) {
-    val connected get() = scriptUrl.isNotBlank() && token.isNotBlank()
+    val viaGoogle get() = sheetId.isNotBlank() && googleAccount.isNotBlank()
+    val viaScript get() = scriptUrl.isNotBlank() && token.isNotBlank()
+    val connected get() = viaGoogle || viaScript
 }
 
 data class SyncStatus(val running: Boolean = false, val lastOkAt: Long? = null, val error: String? = null)
@@ -85,6 +90,7 @@ val AppState.activitiesOn: Boolean
  * and pushed to the sheet in the background, so a dropped connection never loses a set.
  */
 class Repository(context: Context) {
+    private val appContext: Context = context.applicationContext ?: context
     private val file = File(context.filesDir, "state.json")
     val photoDir = File(context.filesDir, "photos").apply { mkdirs() }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -124,14 +130,16 @@ class Repository(context: Context) {
     suspend fun syncNow() {
         val settings = _state.value.settings
         if (!settings.connected) {
-            update { it.copy(sync = it.sync.copy(error = "Not connected to the sheet yet (Settings).")) }
+            update { it.copy(sync = it.sync.copy(error = "Not signed in yet (Settings).")) }
             return
         }
         syncLock.withLock {
             update { it.copy(sync = it.sync.copy(running = true)) }
             val ops = _state.value.data.pending
             try {
-                val client = SheetClient(settings.scriptUrl.trim(), settings.token.trim())
+                val client: SheetBackend =
+                    if (settings.viaGoogle) GoogleSheetClient(GoogleAuth.token(appContext, settings.googleAccount), settings.sheetId)
+                    else SheetClient(settings.scriptUrl.trim(), settings.token.trim())
                 val result = client.sync(ops)
                 val done = result.applied + result.failed.keys
                 update { s ->
@@ -145,7 +153,7 @@ class Repository(context: Context) {
                             lastOkAt = System.currentTimeMillis(),
                             error = result.failed.values.firstOrNull()?.let { "Sheet rejected a change: $it" },
                         ),
-                        strava = result.strava,
+                        strava = if (settings.viaGoogle) s.strava else result.strava,
                     )
                 }
                 uploadPhotos(client)
@@ -156,7 +164,7 @@ class Repository(context: Context) {
     }
 
     /** Photos go after the rows they belong to exist in the sheet; failures stay queued for next time. */
-    private fun uploadPhotos(client: SheetClient) {
+    private fun uploadPhotos(client: SheetBackend) {
         for (job in _state.value.photos) {
             val f = File(job.file)
             if (!f.exists()) { update { s -> s.copy(photos = s.photos - job) }; continue }
@@ -206,6 +214,31 @@ class Repository(context: Context) {
         update { it.copy(settings = it.settings.copy(scriptUrl = url.trim(), token = token.trim())) }
         requestSync(0)
     }
+
+    /** Signing in: a status line for the screen while the sheet is found or made. */
+    private val _signIn = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+    val signIn: kotlinx.coroutines.flow.StateFlow<String?> = _signIn
+
+    /** After the Google consent screen: find or make the sheet, remember it, sync. */
+    fun finishGoogleSignIn(accessToken: String, email: String?) {
+        scope.launch {
+            _signIn.value = "Setting up your sheet…"
+            try {
+                val mail = email?.takeIf { it.isNotBlank() } ?: GoogleSheetClient.email(accessToken)
+                val id = GoogleSheetClient.findOrCreate(accessToken, LocalDate.now().toString())
+                update { it.copy(settings = it.settings.copy(googleAccount = mail, sheetId = id, scriptUrl = "", token = "")) }
+                _signIn.value = null
+                syncNow()
+            } catch (e: Exception) {
+                _signIn.value = "Couldn't set up the sheet: ${e.message}"
+            }
+        }
+    }
+
+    fun signInFailed(message: String) { _signIn.value = message }
+
+    /** Disconnects the Google account. What's on this phone stays. */
+    fun signOut() = update { it.copy(settings = it.settings.copy(googleAccount = "", sheetId = ""), strava = null) }
 
     fun saveGithubToken(token: String) {
         update { it.copy(settings = it.settings.copy(githubToken = token.trim())) }
@@ -304,7 +337,8 @@ class Repository(context: Context) {
         val o = JSONObject()
         o.put("version", 1)
         o.put("settings", JSONObject().put("scriptUrl", s.settings.scriptUrl).put("token", s.settings.token).put("lastGym", s.settings.lastGym).put("githubToken", s.settings.githubToken).put("lastClimbGym", s.settings.lastClimbGym).put("postToStrava", s.settings.postToStrava)
-            .put("showClimbing", s.settings.showClimbing?.toString() ?: "").put("showActivities", s.settings.showActivities?.toString() ?: ""))
+            .put("showClimbing", s.settings.showClimbing?.toString() ?: "").put("showActivities", s.settings.showActivities?.toString() ?: "")
+            .put("googleAccount", s.settings.googleAccount).put("sheetId", s.settings.sheetId))
         o.put("nextOpId", s.nextOpId)
         o.put("photos", JSONArray(s.photos.map { JSONObject().put("tab", it.tab).put("key", it.key).put("file", it.file) }))
         o.put("tables", JSONObject().also { t -> s.data.tables.forEach { (name, rows) -> t.put(name, JSONArray(rows.map { JSONObject(it) })) } })
@@ -354,7 +388,8 @@ class Repository(context: Context) {
                 data = TrainingData(tables, pending),
                 active = active,
                 settings = Settings(st.optString("scriptUrl"), st.optString("token"), st.optString("lastGym"), st.optString("githubToken"), st.optString("lastClimbGym"), st.optBoolean("postToStrava", true),
-                    st.optString("showClimbing").toBooleanStrictOrNull(), st.optString("showActivities").toBooleanStrictOrNull()),
+                    st.optString("showClimbing").toBooleanStrictOrNull(), st.optString("showActivities").toBooleanStrictOrNull(),
+                    st.optString("googleAccount"), st.optString("sheetId")),
                 nextOpId = o.optLong("nextOpId", (pending.maxOfOrNull { it.id } ?: 0) + 1),
                 photos = o.optJSONArray("photos")?.let { a ->
                     (0 until a.length()).map { a.getJSONObject(it) }.map { PhotoJob(it.getString("tab"), it.getString("key"), it.getString("file")) }

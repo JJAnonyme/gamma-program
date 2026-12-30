@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -96,8 +97,11 @@ fun TodayScreen(repo: Repository, state: AppState, onOpenWorkout: () -> Unit) {
         onOpenWorkout()
     }
 
+    val signIn = rememberGoogleSignIn(repo)
+    val signInStatus by (repo?.signIn ?: kotlinx.coroutines.flow.MutableStateFlow<String?>(null)).collectAsState()
     // The main button sits at the bottom, in thumb reach, and stays there while the page scrolls.
     val sticky: Pair<String, () -> Unit>? = when {
+        !state.settings.connected && data.program.isEmpty() -> "Sign in with Google" to signIn
         state.active != null -> "Resume workout ${state.active.workout}" to onOpenWorkout
         data.program.isNotEmpty() && suggestion.workout != null -> suggestion.workout!!.let { sw -> "Start workout $sw" to { start(sw) } }
         else -> null
@@ -108,10 +112,7 @@ fun TodayScreen(repo: Repository, state: AppState, onOpenWorkout: () -> Unit) {
 
         UpdateBanner(state)
 
-        if (data.program.isEmpty()) {
-            SectionHeader("Get started")
-            Group { GroupRow("Connect your sheet", "Settings → Google Sheet, then sync.") }
-        }
+        if (data.program.isEmpty()) Welcome(state.settings.connected, signInStatus)
 
         val active = state.active
         if (active != null) {
@@ -160,8 +161,10 @@ fun TodayScreen(repo: Repository, state: AppState, onOpenWorkout: () -> Unit) {
             }
         }
 
-        SectionHeader("This week")
-        WeekGroup(state, today)
+        if (data.program.isNotEmpty() || data.sessions.isNotEmpty()) {
+            SectionHeader("This week")
+            WeekGroup(state, today)
+        }
 
         if (state.climbingOn || state.activitiesOn) {
             Row(Modifier.padding(horizontal = Margin).padding(top = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -170,7 +173,7 @@ fun TodayScreen(repo: Repository, state: AppState, onOpenWorkout: () -> Unit) {
             }
         }
 
-        SyncFooter(repo, state)
+        if (state.settings.connected) SyncFooter(repo, state)
     }
     sticky?.let { (label, action) ->
         Box(
@@ -383,3 +386,29 @@ private fun activitySports(data: trainer.core.TrainingData): List<String> {
 }
 
 private const val NEW_GYM = "+"
+
+/** First launch: what the app is and what signing in does. */
+@Composable
+private fun Welcome(connected: Boolean, status: String?) {
+    Column(Modifier.padding(horizontal = Margin).padding(top = 28.dp)) {
+        Text(if (connected) "Almost there" else "Welcome", style = T.Title.copy(fontWeight = FontWeight.Bold), color = Ink.Text)
+        Text(
+            if (connected) "Your sheet is connected. Your program appears here after the first sync."
+            else "Log your workouts in a few taps, with a rest timer, progress charts and a plan that adapts to you.",
+            style = T.Body, color = Ink.TextMid, modifier = Modifier.padding(top = 8.dp),
+        )
+        if (!connected) {
+            listOf(
+                "1" to "Sign in with Google. The app makes a sheet called “Gamma Program Data” in your Google Drive, with a starter program.",
+                "2" to "Your data stays in your Drive. The app can only see the files it made.",
+                "3" to "Give your AI assistant the setup guide you were sent and it becomes your coach: it asks about your goals and builds your program in that sheet.",
+            ).forEach { (n, t) ->
+                Row(Modifier.padding(top = 18.dp)) {
+                    Text(n, style = T.Headline, color = Ink.Accent, modifier = Modifier.width(24.dp))
+                    Text(t, style = T.Subhead, color = Ink.TextMid)
+                }
+            }
+        }
+        if (status != null) Text(status, style = T.Footnote, color = Ink.TextDim, modifier = Modifier.padding(top = 18.dp))
+    }
+}
