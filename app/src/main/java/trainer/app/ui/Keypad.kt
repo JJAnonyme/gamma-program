@@ -114,7 +114,7 @@ fun BottomPanel(onDismiss: () -> Unit, content: @Composable () -> Unit) {
                 // Swallow taps so they don't close the panel.
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
                 .navigationBarsPadding()
-                .padding(start = Margin, end = Margin, top = 18.dp, bottom = 16.dp),
+                .padding(start = Margin, end = Margin, top = 18.dp, bottom = 28.dp),
         ) { content() }
     }
 }

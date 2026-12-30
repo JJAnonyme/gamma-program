@@ -249,7 +249,7 @@ private fun WorkoutTrendCard(state: AppState) {
     val first = trend.first()
 
     if (names.size > 1) {
-        Segmented(names.take(5).map { it to it }, workout, { workout = it }, Modifier.padding(horizontal = Margin).padding(bottom = 10.dp))
+        PillTabs(names.take(5).map { it to it }, workout, { workout = it }, Modifier.padding(horizontal = Margin).padding(bottom = 12.dp), height = 36.dp)
     }
     Card {
         ChartHeader(
@@ -308,7 +308,7 @@ private fun MusclesCard(state: AppState, today: LocalDate) {
     var days by remember { mutableIntStateOf(30) }
     var open by remember { mutableStateOf<String?>(null) }
     val b = Muscles.breakdown(state.data.logs, state.data.exercises, today.minusDays(days.toLong() - 1), today)
-    Segmented(listOf("7" to "7 days", "30" to "30 days", "90" to "90 days"), days.toString(), { days = it.toInt() }, Modifier.padding(horizontal = Margin).padding(bottom = 10.dp))
+    PillTabs(listOf("7" to "7 days", "30" to "30 days", "90" to "90 days"), days.toString(), { days = it.toInt() }, Modifier.padding(horizontal = Margin).padding(bottom = 12.dp), height = 36.dp)
     Card {
         val max = b.regions.values.maxOrNull()?.coerceAtLeast(1.0) ?: 1.0
         if (b.regions.values.all { it == 0.0 }) {
@@ -418,7 +418,7 @@ private fun BodyWeightCard(state: AppState, today: LocalDate, onOpen: (BodyWeigh
     val pts = all.filter { !it.date.isBefore(since) }
     var sel by remember(pts.size, range) { mutableIntStateOf(pts.lastIndex) }
 
-    if (all.size > 1) Segmented(listOf("3m" to "3 months", "6m" to "6 months", "1y" to "1 year", "all" to "All"), range, { range = it }, Modifier.padding(horizontal = Margin).padding(bottom = 10.dp))
+    if (all.size > 1) PillTabs(listOf("3m" to "3 months", "6m" to "6 months", "1y" to "1 year", "all" to "All"), range, { range = it }, Modifier.padding(horizontal = Margin).padding(bottom = 12.dp), height = 36.dp)
     Card {
         val p = pts.getOrNull(sel)
         if (p == null) {

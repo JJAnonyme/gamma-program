@@ -34,6 +34,7 @@ Dates are `yyyy-mm-dd`, weights are in **lb**, no formulas anywhere. Column name
 | Exercises | name, full_name, muscle_group, equipment, load_type, default_rest_sec, increment_lb, status, cues, why | You, with my OK |
 | Injury Watch | issue, status, since, details, keep_doing, avoid, red_flags, next_check, last_updated | You, with my OK |
 | Athlete Notes | topic, note, last_updated | You (keep it current) |
+| App Settings | setting, value (`show_climbing`, `show_activities`: on/off) | You |
 | Body Weight | date, weight_lb, notes | You or the app: one row per date. When I tell you my weight, add a row (today's date unless I say otherwise); if that date already has a row, update it |
 | Sessions | session_id, date, workout, status, gym, climbing, start_time, end_time, notes, duration_min, strava_post, photo, strava_id | **The app** |
 | Log | session_id, date, exercise, set, weight_lb, reps, notes, logged_at | **The app** |
@@ -52,9 +53,11 @@ Dates are `yyyy-mm-dd`, weights are in **lb**, no formulas anywhere. Column name
 - **`rest_sec`** blank means use `Exercises.default_rest_sec`. The app's rest timer uses this, so set it sensibly.
 - **Exercises columns:**
   - `load_type`: `weight`, `bodyweight` (reps only) or `time` (reps are seconds).
-  - `muscle_group`: "Primary / Secondary", using plain names like Chest, Lats, Mid back, Upper back, Rear delts,
-    Side delts, Rotator cuff, Triceps, Biceps, Quads, Hamstrings, Glutes, Calves, Shins, Adductors, Core. The app's
-    muscle breakdown counts the first muscle as a full set and the others as half sets.
+  - `muscle_group`: main muscles, then "/", then helper muscles, e.g. "Hamstrings, Glutes / Lower back, Adductors".
+    Plain names: Chest, Lats, Mid back, Upper back, Upper traps, Lower traps, Lower back, Front delts, Side delts,
+    Rear delts, Rotator cuff, Serratus, Biceps, Triceps, Forearms, Quads, Hamstrings, Glutes, Adductors, Calves,
+    Shins, Core, Obliques, Hip flexors. The app shows them under each exercise and counts main muscles as a full set
+    and helpers as half a set.
   - `equipment`: put "Barbell" in it to turn on the app's plate calculator.
   - `status`: `active`, `later`, `alternative` or `dropped`. **Never delete an Exercises row**, because my history
     refers to it. Retire an exercise by removing its Program row and setting its status to `dropped`, with the

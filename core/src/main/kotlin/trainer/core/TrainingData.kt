@@ -61,6 +61,17 @@ data class TrainingData(
     val sessions: List<Session> by lazy { view(Tabs.SESSIONS).mapNotNull(Session::from) }
     val logs: List<SetLog> by lazy { view(Tabs.LOG).mapNotNull(SetLog::from) }
     val activities: List<Activity> by lazy { view(Tabs.ACTIVITIES).mapNotNull(Activity::from) }
+    /** App Settings tab as a map; a value set in the app's own Settings screen wins over it. */
+    val appSettings: Map<String, String> by lazy {
+        view(Tabs.APP_SETTINGS).mapNotNull { r -> r["setting"]?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }?.let { it to (r["value"] ?: "").trim().lowercase() } }.toMap()
+    }
+
+    fun sheetSwitch(name: String): Boolean? = when (appSettings[name]) {
+        "on", "yes", "true" -> true
+        "off", "no", "false" -> false
+        else -> null
+    }
+
     val bodyWeights: List<BodyWeight> by lazy { view(Tabs.BODY_WEIGHT).mapNotNull(BodyWeight::from).sortedBy { it.date } }
 
     fun exercise(name: String): Exercise? = exercises.firstOrNull { it.name.equals(name, ignoreCase = true) }

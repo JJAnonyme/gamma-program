@@ -264,11 +264,11 @@ fun Segmented(options: List<Pair<String, String>>, selected: String, onSelect: (
 
 /** A row of pill buttons, one chosen (white): the same look as the buttons at the bottom of other screens. */
 @Composable
-fun PillTabs(options: List<Pair<String, String>>, selected: String, onSelect: (String) -> Unit, modifier: Modifier = Modifier) {
+fun PillTabs(options: List<Pair<String, String>>, selected: String, onSelect: (String) -> Unit, modifier: Modifier = Modifier, height: androidx.compose.ui.unit.Dp = 48.dp) {
     Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         options.forEach { (key, label) ->
             val on = key == selected
-            Pressable({ onSelect(key) }, Modifier.weight(1f).height(48.dp), shape = Pill, fill = if (on) Ink.Text else Ink.Surface) {
+            Pressable({ onSelect(key) }, Modifier.weight(1f).height(height), shape = Pill, fill = if (on) Ink.Text else Ink.Surface) {
                 Text(label, style = T.Subhead.copy(fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium), color = if (on) Ink.Black else Ink.TextMid, maxLines = 1)
             }
         }

@@ -456,14 +456,15 @@ fun GymPills(names: List<String>, selected: String, onSelect: (String) -> Unit, 
     androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         names.forEach { n ->
             val on = n == selected
-            // A "+ …" chip is an action (e.g. "+ New gym"): red outline, nothing inside.
-            val action = n.startsWith("+ ")
+            // "+" is an action (add a gym): grey outline, nothing inside.
+            val action = n.startsWith("+")
             Pressable(
-                { onSelect(n) }, Modifier.height(36.dp), shape = Pill,
+                { onSelect(n) }, if (action) Modifier.size(36.dp) else Modifier.height(36.dp), shape = Pill,
                 fill = if (action) Color.Transparent else if (on) (if (climbing) Ink.Blue else Ink.Text) else Ink.Surface,
-                border = if (action) Ink.Accent else Color.Transparent,
+                border = if (action) Ink.TextDim else Color.Transparent,
             ) {
-                Text(n, style = T.Subhead.copy(fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal), color = if (on) Ink.Black else Ink.TextMid, modifier = Modifier.padding(horizontal = 14.dp))
+                if (action) Text("+", style = T.Headline, color = Ink.TextMid)
+                else Text(n, style = T.Subhead.copy(fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal), color = if (on) Ink.Black else Ink.TextMid, modifier = Modifier.padding(horizontal = 14.dp))
             }
         }
     }

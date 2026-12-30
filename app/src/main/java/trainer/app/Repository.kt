@@ -70,13 +70,13 @@ data class AppState(
 private val NOT_ACTIVITY = setOf("lift", "climb", "climbing", "rest", "")
 
 val AppState.climbingOn: Boolean
-    get() = settings.showClimbing ?: (
+    get() = settings.showClimbing ?: data.sheetSwitch("show_climbing") ?: (
         data.activities.any { it.sport == "climbing" } || data.schedule.any { it.activity.startsWith("climb") } ||
             data.sessions.any { it.climbing == "before" || it.climbing == "after" }
         )
 
 val AppState.activitiesOn: Boolean
-    get() = settings.showActivities ?: (
+    get() = settings.showActivities ?: data.sheetSwitch("show_activities") ?: (
         data.activities.any { it.sport !in NOT_ACTIVITY } || data.schedule.any { it.activity.lowercase() !in NOT_ACTIVITY }
         )
 

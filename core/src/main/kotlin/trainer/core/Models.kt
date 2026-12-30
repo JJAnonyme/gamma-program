@@ -15,6 +15,9 @@ object Tabs {
     const val INJURIES = "Injury Watch"
     const val NOTES = "Athlete Notes"
     const val BODY_WEIGHT = "Body Weight"
+
+    /** Optional: setting | value rows the coach can set (show_climbing, show_activities: on/off). */
+    const val APP_SETTINGS = "App Settings"
 }
 
 enum class LoadType {

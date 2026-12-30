@@ -15,7 +15,7 @@
  */
 
 const TABS = ['Schedule', 'Program', 'Exercises', 'Sessions', 'Log', 'Activities', 'Gyms',
-  'Injury Watch', 'Athlete Notes', 'Body Weight'];
+  'Injury Watch', 'Athlete Notes', 'Body Weight', 'App Settings'];
 
 /** Key columns per tab. Must match Keys.columns in the app (core/TrainingData.kt). */
 const KEYS = {

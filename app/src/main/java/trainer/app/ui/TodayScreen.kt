@@ -382,4 +382,4 @@ private fun activitySports(data: trainer.core.TrainingData): List<String> {
     return (scheduled + logged).filter { it !in skip }.distinct().take(6)
 }
 
-private const val NEW_GYM = "+ New gym"
+private const val NEW_GYM = "+"
