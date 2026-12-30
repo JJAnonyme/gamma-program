@@ -104,23 +104,34 @@ fun ProgressionScreen(
             StatTile(thisMonth.toString(), "This month", Modifier.weight(1f))
         }
 
-        SectionHeader("Weekly volume")
-        WeeklyVolumeCard(state, today)
+        // One section at a time instead of one long page.
+        val sections = listOf("volume" to "Volume", "muscles" to "Muscles") +
+            (if (state.climbingOn) listOf("climbing" to "Climbing") else emptyList()) + listOf("weight" to "Weight")
+        var section by remember { mutableStateOf("volume") }
+        if (sections.none { it.first == section }) section = "volume"
+        Segmented(sections, section, { section = it }, Modifier.padding(horizontal = Margin).padding(top = 14.dp))
 
-        SectionHeader("Volume by workout")
-        WorkoutTrendCard(state)
-        SectionFooter("Volume is weight × reps for every logged set. Bodyweight sets aren't counted.")
-
-        SectionHeader("Muscles")
-        MusclesCard(state, today)
-
-        if (state.climbingOn) {
-            SectionHeader("Climbing")
-            ClimbingCard(state, today)
+        when (section) {
+            "volume" -> {
+                SectionHeader("Weekly volume")
+                WeeklyVolumeCard(state, today)
+                SectionHeader("Volume by workout")
+                WorkoutTrendCard(state)
+                SectionFooter("Volume is weight × reps for every logged set. Bodyweight sets aren't counted.")
+            }
+            "muscles" -> {
+                SectionHeader("Sets per muscle")
+                MusclesCard(state, today)
+            }
+            "climbing" -> {
+                SectionHeader("Climbing")
+                ClimbingCard(state, today)
+            }
+            else -> {
+                SectionHeader("Body weight")
+                BodyWeightCard(state, today) { weightDialog = it }
+            }
         }
-
-        SectionHeader("Body weight")
-        BodyWeightCard(state, today) { weightDialog = it }
     }
 
     weightDialog?.let { d ->

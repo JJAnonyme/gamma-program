@@ -4,6 +4,7 @@ import trainer.app.climbingOn
 import trainer.app.activitiesOn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -39,6 +40,7 @@ import trainer.core.Planner
 import trainer.core.ProgramRow
 import trainer.core.TrainingData
 import java.time.DayOfWeek
+import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
@@ -67,6 +69,26 @@ fun TodayScreen(repo: Repository, state: AppState, onOpenWorkout: () -> Unit) {
             gym = it.name
             located = true
         }
+    }
+
+    // "New gym" chip: name it here; it saves where you're standing, if location is allowed.
+    var newGym by remember { mutableStateOf<trainer.core.Gym?>(null) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    newGym?.let { g ->
+        GymDialog(
+            gym = g, isNew = true,
+            onDismiss = { newGym = null },
+            onSave = { named ->
+                newGym = null
+                gym = named.name
+                scope.launch {
+                    val here = if (preview) null else trainer.app.Here.now(context)
+                    repo.saveGym(if (here != null) named.copy(lat = here.latitude, lng = here.longitude) else named)
+                }
+            },
+            onDelete = { newGym = null },
+            onUpdateLocation = {},
+        )
     }
 
     fun start(workout: String) {
@@ -109,21 +131,25 @@ fun TodayScreen(repo: Repository, state: AppState, onOpenWorkout: () -> Unit) {
             }
 
             val liftGyms = data.gyms.filter { it.forLifting }
-            if (liftGyms.isNotEmpty()) {
+            run {
                 SectionHeader("Gym")
                 Box(Modifier.padding(horizontal = Margin)) {
-                    GymPills(liftGyms.map { it.name }, gym, { gym = if (gym == it) "" else it; located = false })
+                    GymPills(liftGyms.map { it.name } + NEW_GYM, gym, { picked ->
+                        if (picked == NEW_GYM) newGym = trainer.core.Gym("", "gym")
+                        else { gym = if (gym == picked) "" else picked; located = false }
+                    })
                 }
                 if (located) SectionFooter("Picked from your location")
             }
 
             SectionHeader("Other workouts")
-            Group {
+            // Side by side, so they take one row instead of a list.
+            Row(Modifier.padding(horizontal = Margin), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 data.workoutNames.filter { it != w }.forEach { name ->
                     val rows = Planner.workoutRows(data.program, name, today)
-                    GroupRow("Workout $name", "${plural(rows.size, "exercise")} · about ${estimateMinutes(rows, data)} min", chevron = true, onClick = { start(name) })
+                    Tile(name, "${estimateMinutes(rows, data)} min", Modifier.weight(1f)) { start(name) }
                 }
-                GroupRow("Empty workout", "Add exercises as you go", chevron = true, onClick = { start("Other") })
+                Tile("+", "Empty", Modifier.weight(1f)) { start("Other") }
             }
         }
 
@@ -131,10 +157,9 @@ fun TodayScreen(repo: Repository, state: AppState, onOpenWorkout: () -> Unit) {
         WeekGroup(state, today)
 
         if (state.climbingOn || state.activitiesOn) {
-            SectionHeader("Activity")
-            Group {
-                if (state.climbingOn) GroupRow("Log a climb", chevron = true, leading = { Dot(Ink.Blue) }, onClick = { logging = "climbing" })
-                if (state.activitiesOn) GroupRow("Log an activity", chevron = true, leading = { Dot(Ink.TextMid) }, onClick = { logging = "activity" })
+            Row(Modifier.padding(horizontal = Margin).padding(top = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (state.climbingOn) PillButton("Log a climb", { logging = "climbing" }, Modifier.weight(1f), height = 46.dp)
+                if (state.activitiesOn) PillButton("Log activity", { logging = "activity" }, Modifier.weight(1f), height = 46.dp)
             }
         }
 
@@ -192,42 +217,57 @@ private fun UpdateBanner(state: AppState) {
 
 @Composable
 private fun WeekGroup(state: AppState, today: LocalDate) {
+    // One row of seven days: the plan as a small label, red when done, a ring around today.
     val data = state.data
     val start = Planner.weekStart(today)
     val slots = Planner.week(today, data.schedule, data.sessions)
-    Group {
+    Row(Modifier.padding(horizontal = Margin).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         for (d in DayOfWeek.entries) {
             val date = start.plusDays((d.value - 1).toLong())
             val plan = data.schedule.filter { it.day == d }
             val sessions = data.sessions.filter { it.date == date }
             val acts = data.activities.filter { it.date == date }
-            if (plan.isEmpty() && sessions.isEmpty() && acts.isEmpty()) continue
-            val planned = plan.joinToString(" + ") { p ->
-                val label = if (p.activity == "lift") "Workout ${p.workout}" else p.activity.replaceFirstChar { it.uppercase() }
-                label + if (p.optional) " (optional)" else ""
-            }
-            val doneBits = sessions.map { "Workout ${it.workout}" } + acts.map { it.sport.replaceFirstChar { c -> c.uppercase() } }
-            val liftDone = plan.any { p -> p.activity == "lift" && slots.any { it.day == d && it.workout == p.workout && it.done } }
+            val lift = plan.firstOrNull { it.activity == "lift" }
+            val liftDone = lift != null && slots.any { it.day == d && it.workout == lift.workout && it.done } || (lift == null && sessions.isNotEmpty())
+            val other = plan.firstOrNull { it.activity != "lift" && it.activity != "rest" }
+            val label = lift?.workout ?: sessions.firstOrNull()?.workout?.take(1) ?: ""
             val isToday = date == today
-            GroupRow(
-                title = planned.ifBlank { doneBits.joinToString(" + ") },
-                subtitle = if (doneBits.isNotEmpty() && planned.isNotBlank()) "Done: " + doneBits.joinToString(", ") else null,
-                value = when {
-                    liftDone || (plan.isEmpty() && doneBits.isNotEmpty()) -> "✓"
-                    isToday -> "Today"
-                    date.isBefore(today) && plan.any { it.activity == "lift" } -> "Missed"
-                    else -> null
-                },
-                titleColor = if (isToday) Ink.Text else Ink.TextMid,
-                leading = {
+            val missed = lift != null && !liftDone && date.isBefore(today)
+            val climbed = acts.any { it.sport == "climbing" } || sessions.any { it.climbing == "before" || it.climbing == "after" }
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(d.name.take(1), style = T.Caption, color = if (isToday) Ink.Text else Ink.TextDim)
+                Spacer(Modifier.height(6.dp))
+                var m = Modifier.size(38.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                m = when {
+                    liftDone -> m.background(Ink.Accent)
+                    label.isNotEmpty() -> m.background(Ink.Surface)
+                    else -> m
+                }
+                if (isToday) m = m.border(1.5.dp, Ink.Text, androidx.compose.foundation.shape.CircleShape)
+                else if (climbed && state.climbingOn) m = m.border(2.dp, Ink.Blue, androidx.compose.foundation.shape.CircleShape)
+                Box(m, contentAlignment = Alignment.Center) {
                     Text(
-                        Planner.dayShort(d),
-                        style = T.Body.copy(fontWeight = if (isToday) FontWeight.SemiBold else FontWeight.Normal),
-                        color = if (isToday) Ink.Text else Ink.TextDim,
-                        modifier = Modifier.width(40.dp),
+                        label, style = T.Subhead.copy(fontWeight = FontWeight.SemiBold),
+                        color = when { liftDone -> androidx.compose.ui.graphics.Color.White; missed -> Ink.TextDim; lift != null -> Ink.Text; else -> Ink.TextMid },
                     )
-                },
-            )
+                }
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    when { missed -> "missed"; lift == null && other != null -> other.activity.lowercase().take(8); else -> "" },
+                    style = T.Caption.copy(fontSize = 10.sp), color = Ink.TextDim, maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+/** A small square-ish button: big label, small caption. */
+@Composable
+private fun Tile(label: String, caption: String, modifier: Modifier, onClick: () -> Unit) {
+    Pressable(onClick, modifier.height(64.dp)) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(label, style = T.Title3.copy(fontWeight = FontWeight.SemiBold), color = Ink.Text)
+            Text(caption, style = T.Caption, color = Ink.TextDim)
         }
     }
 }
@@ -325,3 +365,5 @@ private fun activitySports(data: trainer.core.TrainingData): List<String> {
     val logged = data.activities.map { it.sport.lowercase().trim() }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key }
     return (scheduled + logged).filter { it !in skip }.distinct().take(6)
 }
+
+private const val NEW_GYM = "+ New gym"

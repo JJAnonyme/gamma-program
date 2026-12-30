@@ -43,6 +43,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -106,6 +107,12 @@ fun WorkoutScreen(repo: Repository, state: AppState, onLeave: () -> Unit) {
 
     fun loggedOf(name: String) = mine.filter { it.exercise.equals(name, ignoreCase = true) }.associateBy { it.set }
 
+    // One exercise on screen at a time; the tiles at the top switch between them.
+    // -1 = warm-up. Starts on the first exercise with sets left.
+    var current by remember { mutableIntStateOf(Int.MIN_VALUE) }
+    val firstOpen = active.items.indices.firstOrNull { loggedOf(active.items[it].exercise).size < active.items[it].sets } ?: 0
+    val sel = if (current == Int.MIN_VALUE || current >= active.items.size) firstOpen else current
+
     /** Pre-filled values for a set not logged yet: user's edit, else carry the weight from the previous set. */
     fun planFor(i: Int, set: Int): SetPlan {
         drafts["$i:$set"]?.let { return it }
@@ -147,6 +154,11 @@ fun WorkoutScreen(repo: Repository, state: AppState, onLeave: () -> Unit) {
         drafts.remove("$i:$set")
         val label = nextLabel(i, set)
         val allDone = active.items.withIndex().all { (j, it) -> loggedOf(it.exercise).size + (if (j == i) 1 else 0) >= it.sets }
+        // Finished this exercise: move on to the next one with sets left.
+        if (loggedOf(item.exercise).size + 1 >= item.sets && !allDone) {
+            val n = active.items.size
+            current = (1..n).map { (i + it) % n }.firstOrNull { j -> j != i && loggedOf(active.items[j].exercise).size < active.items[j].sets } ?: i
+        }
         if (!allDone) RestTimer.start(context, Planner.restSeconds(item, data.exercise(item.exercise)), label)
     }
 
@@ -162,6 +174,14 @@ fun WorkoutScreen(repo: Repository, state: AppState, onLeave: () -> Unit) {
                 WorkoutClock(active, doneSets, totalSets, { repo.togglePause() }, Modifier.align(Alignment.Center))
                 PillButton("Finish", { finishing = true }, Modifier.align(Alignment.CenterEnd), style = Btn.Primary, height = 36.dp)
             }
+            val warmupsTop = Planner.warmups(data.program, active.date)
+            ExerciseTabs(
+                tiles = (if (warmupsTop.isNotEmpty()) listOf(ExTile(-1, "Warm-up", 0, 0)) else emptyList()) +
+                    active.items.mapIndexed { i, it -> ExTile(i, it.exercise, loggedOf(it.exercise).size, it.sets) },
+                selected = sel,
+                onSelect = { current = it },
+                onAdd = { picking = -1 },
+            )
             Box(Modifier.fillMaxWidth().height(1.dp).background(Ink.Hairline))
 
             LazyColumn(
@@ -172,11 +192,12 @@ fun WorkoutScreen(repo: Repository, state: AppState, onLeave: () -> Unit) {
                     item { Text(line, style = T.Footnote, color = Ink.TextMid, modifier = Modifier.padding(top = 4.dp)) }
                 }
                 val warmups = Planner.warmups(data.program, active.date)
-                if (warmups.isNotEmpty()) item {
+                if (warmups.isNotEmpty() && sel == -1) item {
                     WarmupBlock(warmups.map { w -> w.exercise to listOfNotNull((w.repMax ?: w.repMin)?.let { "$it reps" }, w.notes.ifBlank { null }).joinToString(" · ") })
                 }
 
                 itemsIndexed(active.items, key = { i, it -> "$i-${it.exercise}" }) { i, item ->
+                    if (i != sel) return@itemsIndexed
                     val ex = data.exercise(item.exercise)
                     val loadType = ex?.loadType ?: LoadType.WEIGHT
                     val logged = loggedOf(item.exercise)
@@ -229,10 +250,6 @@ fun WorkoutScreen(repo: Repository, state: AppState, onLeave: () -> Unit) {
                             )
                         }
                     }
-                }
-                item {
-                    Spacer(Modifier.height(28.dp))
-                    PillButton("Add exercise", { picking = -1 }, Modifier.fillMaxWidth())
                 }
             }
         }
@@ -401,9 +418,12 @@ fun GymPills(names: List<String>, selected: String, onSelect: (String) -> Unit, 
     androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         names.forEach { n ->
             val on = n == selected
+            // A "+ …" chip is an action (e.g. "+ New gym"): red outline, nothing inside.
+            val action = n.startsWith("+ ")
             Pressable(
                 { onSelect(n) }, Modifier.height(36.dp), shape = Pill,
-                fill = if (on) (if (climbing) Ink.Blue else Ink.Text) else Ink.Surface,
+                fill = if (action) Color.Transparent else if (on) (if (climbing) Ink.Blue else Ink.Text) else Ink.Surface,
+                border = if (action) Ink.Accent else Color.Transparent,
             ) {
                 Text(n, style = T.Subhead.copy(fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal), color = if (on) Ink.Black else Ink.TextMid, modifier = Modifier.padding(horizontal = 14.dp))
             }
@@ -447,7 +467,7 @@ private fun ElapsedLine(active: ActiveSession, done: Int, total: Int) {
 
 @Composable
 private fun WarmupBlock(lines: List<Pair<String, String>>) {
-    var open by remember { mutableStateOf(false) }
+    var open by remember { mutableStateOf(true) }
     val checked = remember { mutableStateMapOf<Int, Boolean>() }
     Column(Modifier.fillMaxWidth().padding(top = 12.dp)) {
         Row(
@@ -794,5 +814,49 @@ fun SwitchRow(label: String, on: Boolean, onChange: (Boolean) -> Unit) {
                 uncheckedThumbColor = Ink.TextDim, uncheckedTrackColor = Ink.Surface, uncheckedBorderColor = Ink.Line,
             ),
         )
+    }
+}
+
+private data class ExTile(val index: Int, val name: String, val done: Int, val total: Int)
+
+/**
+ * Every exercise as a small tile, three per row, at the top of the workout: tap one to show it below.
+ * The bar under each name fills in red as its sets are logged.
+ */
+@Composable
+private fun ExerciseTabs(tiles: List<ExTile>, selected: Int, onSelect: (Int) -> Unit, onAdd: () -> Unit) {
+    val cells: List<ExTile?> = tiles + null // null = the "+" tile
+    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        cells.chunked(3).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                row.forEach { t ->
+                    if (t == null) {
+                        Pressable(onAdd, Modifier.weight(1f).height(52.dp), fill = androidx.compose.ui.graphics.Color.Transparent, border = Ink.Line) {
+                            Text("+ Exercise", style = T.Footnote, color = Ink.TextMid)
+                        }
+                    } else {
+                        val on = t.index == selected
+                        val complete = t.total > 0 && t.done >= t.total
+                        Pressable({ onSelect(t.index) }, Modifier.weight(1f).height(52.dp), fill = if (on) Ink.Text else Ink.Surface, contentAlignment = Alignment.TopStart) {
+                            Column(Modifier.fillMaxSize().padding(horizontal = 9.dp, vertical = 7.dp), verticalArrangement = Arrangement.SpaceBetween) {
+                                Text(
+                                    t.name, style = T.Caption.copy(fontSize = 12.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium, lineHeight = 14.sp),
+                                    color = if (on) Ink.Black else if (complete) Ink.TextDim else Ink.Text, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                )
+                                if (t.total > 0) Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    repeat(t.total) { k ->
+                                        Box(
+                                            Modifier.weight(1f).height(3.dp).clip(Pill)
+                                                .background(if (k < t.done) Ink.Accent else if (on) Ink.Black.copy(alpha = 0.18f) else Ink.SurfaceHi),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
     }
 }

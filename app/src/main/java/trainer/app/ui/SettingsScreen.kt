@@ -222,7 +222,7 @@ private fun GymsSection(repo: Repository?, state: AppState) {
 }
 
 @Composable
-private fun GymDialog(
+internal fun GymDialog(
     gym: trainer.core.Gym,
     isNew: Boolean,
     onDismiss: () -> Unit,
