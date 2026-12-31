@@ -91,17 +91,36 @@ object Updater {
                 val dir = File(app.cacheDir, "updates").apply { mkdirs() }
                 val file = File(dir, ASSET)
                 download(info.apiUrl, repo.state.value.settings.githubToken, file)
-                repo.setUpdate(info.copy(downloading = false))
-                val uri = FileProvider.getUriForFile(app, "${app.packageName}.files", file)
-                withContext(Dispatchers.Main) {
-                    context.startActivity(
-                        Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
-                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK),
-                    )
-                }
+                repo.setUpdate(info.copy(downloading = false), "Installing… the app closes when it's done; tap the notification to reopen it.")
+                installSession(app, file)
             } catch (e: Exception) {
                 repo.setUpdate(info.copy(downloading = false), "Download failed: ${e.message ?: e.javaClass.simpleName}")
             }
+        }
+    }
+
+    /**
+     * Installs through a PackageInstaller session. On Android 12+, once this app installed the version on
+     * the phone, Android updates it without asking ("Do you want to update this app?"). Otherwise Android
+     * asks once, through [InstallResultReceiver]. The app closes when the update lands; a notification
+     * (see [UpdatedReceiver]) reopens it.
+     */
+    private fun installSession(app: Context, file: File) {
+        val installer = app.packageManager.packageInstaller
+        val params = android.content.pm.PackageInstaller.SessionParams(android.content.pm.PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
+            setAppPackageName(app.packageName)
+            if (android.os.Build.VERSION.SDK_INT >= 31) setRequireUserAction(android.content.pm.PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+            if (android.os.Build.VERSION.SDK_INT >= 34) setRequestUpdateOwnership(true)
+        }
+        val id = installer.createSession(params)
+        installer.openSession(id).use { s ->
+            file.inputStream().use { input ->
+                s.openWrite("app.apk", 0, file.length()).use { out -> input.copyTo(out); s.fsync(out) }
+            }
+            val flags = android.app.PendingIntent.FLAG_UPDATE_CURRENT or
+                (if (android.os.Build.VERSION.SDK_INT >= 31) android.app.PendingIntent.FLAG_MUTABLE else 0)
+            val pending = android.app.PendingIntent.getBroadcast(app, id, Intent(app, InstallResultReceiver::class.java), flags)
+            s.commit(pending.intentSender)
         }
     }
 
@@ -128,5 +147,49 @@ object Updater {
         val tmp = File(into.parentFile, into.name + ".part")
         conn.inputStream.use { input -> tmp.outputStream().use { input.copyTo(it) } }
         if (!tmp.renameTo(into)) { tmp.copyTo(into, overwrite = true); tmp.delete() }
+    }
+}
+
+/** The installer's answer: ask the person if Android needs it (first time), or report a failure. */
+class InstallResultReceiver : android.content.BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        when (intent.getIntExtra(android.content.pm.PackageInstaller.EXTRA_STATUS, -999)) {
+            android.content.pm.PackageInstaller.STATUS_PENDING_USER_ACTION -> {
+                @Suppress("DEPRECATION")
+                val confirm = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT) ?: return
+                context.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+            android.content.pm.PackageInstaller.STATUS_SUCCESS -> Unit
+            else -> {
+                val repo = (context.applicationContext as TrainingApp).repo
+                repo.setUpdate(repo.state.value.update, "Update not installed: " + (intent.getStringExtra(android.content.pm.PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "cancelled"))
+            }
+        }
+    }
+}
+
+/** After an update the app has been closed; a notification brings it back with one tap. */
+class UpdatedReceiver : android.content.BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
+        val nm = context.getSystemService(android.app.NotificationManager::class.java)
+        if (nm.getNotificationChannel("updates") == null) {
+            nm.createNotificationChannel(android.app.NotificationChannel("updates", "App updates", android.app.NotificationManager.IMPORTANCE_DEFAULT))
+        }
+        val open = android.app.PendingIntent.getActivity(
+            context, 0, Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            android.app.PendingIntent.FLAG_IMMUTABLE,
+        )
+        val version = runCatching { Updater.installedVersion(context).second }.getOrDefault("")
+        nm.notify(
+            77,
+            android.app.Notification.Builder(context, "updates")
+                .setSmallIcon(R.drawable.ic_timer)
+                .setContentTitle("Gamma Program updated" + if (version.isNotBlank()) " to $version" else "")
+                .setContentText("Tap to open.")
+                .setContentIntent(open)
+                .setAutoCancel(true)
+                .build(),
+        )
     }
 }
