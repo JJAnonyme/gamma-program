@@ -22,7 +22,15 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Core tests
         run: ./gradlew -PcoreOnly :core:test
+      - name: Unlock the signing key
+        env:
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
+        run: |
+          if [ -z "$SIGNING_PASSWORD" ]; then echo "::error::Add the SIGNING_PASSWORD secret (docs/SHARING.md)"; exit 1; fi
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in app/signing.p12.enc -out app/signing.p12 -pass env:SIGNING_PASSWORD
       - name: Build APK
+        env:
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
         run: ./gradlew :app:assembleRelease
       - name: Name the file
         run: cp app/build/outputs/apk/release/app-release.apk Gamma-Program.apk

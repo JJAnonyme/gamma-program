@@ -9,3 +9,4 @@ captures/
 *.apk
 *.zip
 *.wav
+app/signing.p12

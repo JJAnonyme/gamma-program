@@ -20,21 +20,25 @@ android {
         versionName = if (run != null) "1.$run" else "0.6-local"
     }
 
-    // A fixed key kept in the project, so every future build installs over the previous one.
-    // Personal sideload app only: this key is not secret and is not used for any store.
+    // Release key: app/signing.p12.enc is the key, encrypted; CI decrypts it to signing.p12 with the
+    // SIGNING_PASSWORD secret (see .github/workflows). Without both, release builds use the debug key
+    // (fine for local checks; such builds can't update an installed copy).
+    val releasePassword = System.getenv("SIGNING_PASSWORD")
+    val releaseKey = file("signing.p12")
     signingConfigs {
-        create("personal") {
-            storeFile = file("signing.keystore")
-            storePassword = "android"
-            keyAlias = "androiddebugkey"
-            keyPassword = "android"
+        if (releasePassword != null && releaseKey.exists()) create("release") {
+            storeFile = releaseKey
+            storeType = "PKCS12"
+            storePassword = releasePassword
+            keyAlias = "gamma"
+            keyPassword = releasePassword
         }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("personal")
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }
     compileOptions {
