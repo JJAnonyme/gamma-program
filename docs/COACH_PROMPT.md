@@ -59,7 +59,7 @@ Dates are `yyyy-mm-dd`, weights are in **lb**, no formulas anywhere. Column name
     Shins, Core, Obliques, Hip flexors. The app shows them under each exercise and counts main muscles as a full set
     and helpers as half a set.
   - `equipment`: put "Barbell" in it to turn on the app's plate calculator.
-  - `status`: `active`, `later`, `alternative` or `dropped`. **Never delete an Exercises row**, because my history
+  - `status`: `active`, `later`, `alternative`, `library` (the built-in list of common exercises, ready to use) or `dropped`. **Never delete an Exercises row**, because my history
     refers to it. Retire an exercise by removing its Program row and setting its status to `dropped`, with the
     reason in `why`.
   - `cues`: shown to me during the workout. Keep them short.

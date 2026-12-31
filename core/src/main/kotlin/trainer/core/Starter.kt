@@ -61,7 +61,7 @@ object Starter {
     /** Every tab as a grid (header first), ready to write. [today] is yyyy-MM-dd. */
     fun grids(today: String): Map<String, List<List<String>>> = headers.mapValues { (tab, h) ->
         listOf(h) + when (tab) {
-            Tabs.EXERCISES -> exercises
+            Tabs.EXERCISES -> exercises + ExerciseLibrary.rows.filter { r -> exercises.none { it[0].equals(r[0], true) } }
             Tabs.PROGRAM -> program
             Tabs.SCHEDULE -> schedule
             Tabs.NOTES -> listOf(

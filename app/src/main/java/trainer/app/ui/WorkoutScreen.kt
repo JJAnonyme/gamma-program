@@ -774,7 +774,7 @@ private fun LoggedSetDialog(
 @Composable
 fun ExercisePicker(data: trainer.core.TrainingData, title: String, onDismiss: () -> Unit, onPick: (String) -> Unit) {
     var query by remember { mutableStateOf("") }
-    val rank = mapOf("active" to 0, "alternative" to 1, "later" to 2, "dropped" to 3)
+    val rank = mapOf("active" to 0, "alternative" to 1, "later" to 2, "library" to 3, "dropped" to 4)
     val list = data.exercises
         .filter { query.isBlank() || it.name.contains(query, true) || it.muscleGroup.contains(query, true) || it.fullName.contains(query, true) }
         .sortedWith(compareBy({ rank[it.status] ?: 1 }, { it.muscleGroup }, { it.name }))
@@ -792,7 +792,7 @@ fun ExercisePicker(data: trainer.core.TrainingData, title: String, onDismiss: ()
                     Column(Modifier.fillMaxWidth().clickable { onPick(ex.name) }.padding(vertical = 11.dp)) {
                         Text(ex.name, style = T.Body, color = if (ex.status == "dropped") Ink.TextDim else Ink.Text)
                         Text(
-                            listOf(ex.muscleGroup, ex.status.takeIf { it != "active" }.orEmpty()).filter { it.isNotBlank() }.joinToString(" · "),
+                            listOf(ex.muscleGroup, ex.status.takeIf { it != "active" && it != "library" }.orEmpty()).filter { it.isNotBlank() }.joinToString(" · "),
                             style = T.Footnote, color = Ink.TextDim,
                         )
                     }

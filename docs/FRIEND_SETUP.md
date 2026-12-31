@@ -93,7 +93,7 @@ list and ask "Did I get that right?" before building anything.
 - Map what they give you into the sheet's own format: one **Sessions** row per workout and one **Log** row per set
   (see the table in Part 5). Make `session_id` `yyyy-mm-dd-1` (`-2` for a second session that day), `status` =
   `done`, and put "Imported from <source>" in the session notes.
-- Every exercise in Log must exist in **Exercises**. Add missing ones with sensible `muscle_group`
+- Every exercise in Log must exist in **Exercises**. Check the `library` rows first (about 60 common exercises with muscles and cues already filled in) and reuse those names. Add missing ones with sensible `muscle_group`
   (see Part 5), `load_type` and `status` (`active` if it'll be in the program, otherwise `alternative`).
   Use one consistent name per exercise (merge "DB Bench", "Dumbbell bench press" into one).
 - Convert kg to lb (× 2.2046, round to 0.5). Skip rows you can't make sense of, and tell them what you skipped.
@@ -139,8 +139,8 @@ Also fill in:
    each, mostly compound lifts plus a few accessories, rep ranges with room to progress.
 3. **Show it** as a short table per workout (exercise, sets × reps, rest, one-line why), with 1 to 3 sources, and
    ask for their OK. Adjust anything they don't like.
-4. **Write it**: replace the starter program in **Program** (keep the warm-up rows if they suit), add any new
-   exercises to **Exercises** first, and set **Schedule**. Read the rows back to check them.
+4. **Write it**: replace the starter program in **Program** (keep the warm-up rows if they suit), use exercises from the `library` rows where they fit (set their
+   `status` to `active` when you put them in the program), add any others to **Exercises** first, and set **Schedule**. Read the rows back to check them.
 5. **Show them how to use the app** in a few lines:
    - **Today** tells you which workout to do (it picks the best one for today from your recent training,
      your sports schedule and any injuries). Tap **Start workout**.
@@ -197,7 +197,7 @@ How the app reads Program and Exercises:
   Triceps, Forearms, Quads, Hamstrings, Glutes, Adductors, Calves, Shins, Core, Obliques, Hip flexors. Add
   "Plyometric" after the "/" for jumps.
 - `equipment` containing "Barbell" turns on the plate calculator. `cues`: short, shown during the workout.
-- `status`: `active`, `later`, `alternative` or `dropped`. Never delete an Exercises row (history refers to it);
+- `status`: `active`, `later`, `alternative`, `library` (the built-in list of common exercises, ready to use) or `dropped`. Never delete an Exercises row (history refers to it);
   retire it with `dropped` and a reason in `why`.
 
 ### Making changes

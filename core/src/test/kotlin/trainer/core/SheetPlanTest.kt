@@ -69,4 +69,14 @@ class StarterTest {
         assertTrue(Planner.suggest(data, java.time.LocalDate.parse("2027-01-04")).workout in setOf("A", "B"))
         assertTrue(Keys.columns.keys.all { it in Starter.headers })
     }
+
+    @Test
+    fun libraryMusclesAreKnown() {
+        val names = ExerciseLibrary.rows.map { it[0].lowercase() }
+        assertEquals(names.size, names.toSet().size)
+        for (r in ExerciseLibrary.rows) {
+            assertEquals(10, r.size, r[0])
+            for (m in Muscles.parts(r[2])) assertTrue(Muscles.region(m) != null, "${r[0]}: $m")
+        }
+    }
 }
