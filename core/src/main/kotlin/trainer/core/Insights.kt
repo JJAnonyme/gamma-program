@@ -38,6 +38,23 @@ object Muscles {
         return list(halves.getOrNull(0)).map { it to 1.0 } + list(halves.getOrNull(1)).map { it to 0.5 }
     }
 
+    /** Muscle-group headings for browsing exercises, in display order. */
+    val CATEGORIES = listOf("Chest", "Back", "Shoulders", "Arms", "Legs", "Hamstrings", "Calves", "Core", "Other")
+
+    /** The heading an exercise goes under: from its first main muscle. */
+    fun category(muscleGroup: String): String {
+        val m = primary(muscleGroup).firstOrNull()?.lowercase() ?: return "Other"
+        return when {
+            m == "hamstrings" -> "Hamstrings"
+            m == "calves" || m == "shins" -> "Calves"
+            m in setOf("quads", "glutes", "adductors", "legs") -> "Legs"
+            else -> when (region(m)) {
+                "Chest" -> "Chest"; "Back" -> "Back"; "Shoulders" -> "Shoulders"; "Arms" -> "Arms"; "Core" -> "Core"
+                else -> "Other"
+            }
+        }
+    }
+
     fun primary(muscleGroup: String) = weighted(muscleGroup).filter { it.second == 1.0 }.map { it.first }
     fun secondary(muscleGroup: String) = weighted(muscleGroup).filter { it.second < 1.0 }.map { it.first }
 

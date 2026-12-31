@@ -79,4 +79,12 @@ class StarterTest {
             for (m in Muscles.parts(r[2])) assertTrue(Muscles.region(m) != null, "${r[0]}: $m")
         }
     }
+
+    @Test
+    fun everyLibraryExerciseHasACategory() {
+        for (r in ExerciseLibrary.rows) assertTrue(Muscles.category(r[2]) != "Other", "${r[0]}: ${r[2]}")
+        assertEquals("Hamstrings", Muscles.category("Hamstrings / Glutes"))
+        assertEquals("Legs", Muscles.category("Quads, Glutes / Adductors"))
+        assertEquals("Back", Muscles.category("Lower back, Glutes / Hamstrings"))
+    }
 }

@@ -103,6 +103,12 @@ class ScreensTest {
     }
 
     @Test
+    fun picker() {
+        val starter = TrainingData(trainer.core.Starter.grids("2027-01-04").mapValues { (_, g) -> tableToRows(g) })
+        paparazzi.snapshot { Themed { trainer.app.ui.ExercisePicker(starter, "Add exercise", {}, {}) } }
+    }
+
+    @Test
     fun welcome() {
         val repo = Repository(paparazzi.context)
         paparazzi.snapshot { Themed { TodayScreen(repo, AppState(), onOpenWorkout = {}) } }

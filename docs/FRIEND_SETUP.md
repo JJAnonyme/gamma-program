@@ -93,7 +93,7 @@ list and ask "Did I get that right?" before building anything.
 - Map what they give you into the sheet's own format: one **Sessions** row per workout and one **Log** row per set
   (see the table in Part 5). Make `session_id` `yyyy-mm-dd-1` (`-2` for a second session that day), `status` =
   `done`, and put "Imported from <source>" in the session notes.
-- Every exercise in Log must exist in **Exercises**. Check the `library` rows first (about 60 common exercises with muscles and cues already filled in) and reuse those names. Add missing ones with sensible `muscle_group`
+- Every exercise in Log must exist in **Exercises**. Check the `library` rows first (about 130 common exercises with muscles and cues already filled in) and reuse those names. Add missing ones with sensible `muscle_group`
   (see Part 5), `load_type` and `status` (`active` if it'll be in the program, otherwise `alternative`).
   Use one consistent name per exercise (merge "DB Bench", "Dumbbell bench press" into one).
 - Convert kg to lb (× 2.2046, round to 0.5). Skip rows you can't make sense of, and tell them what you skipped.

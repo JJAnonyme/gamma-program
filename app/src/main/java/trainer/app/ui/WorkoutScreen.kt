@@ -774,26 +774,41 @@ private fun LoggedSetDialog(
 @Composable
 fun ExercisePicker(data: trainer.core.TrainingData, title: String, onDismiss: () -> Unit, onPick: (String) -> Unit) {
     var query by remember { mutableStateOf("") }
+    var cat by remember { mutableStateOf("All") }
     val rank = mapOf("active" to 0, "alternative" to 1, "later" to 2, "library" to 3, "dropped" to 4)
-    val list = data.exercises
-        .filter { query.isBlank() || it.name.contains(query, true) || it.muscleGroup.contains(query, true) || it.fullName.contains(query, true) }
-        .sortedWith(compareBy({ rank[it.status] ?: 1 }, { it.muscleGroup }, { it.name }))
+    val all = data.exercises.map { it to trainer.core.Muscles.category(it.muscleGroup) }
+    val cats = listOf("All") + trainer.core.Muscles.CATEGORIES.filter { c -> all.any { it.second == c } }
+    val list = all
+        .filter { (ex, c) -> (cat == "All" || c == cat) && (query.isBlank() || ex.name.contains(query, true) || ex.muscleGroup.contains(query, true) || ex.fullName.contains(query, true) || ex.equipment.contains(query, true)) }
+        .sortedWith(compareBy({ trainer.core.Muscles.CATEGORIES.indexOf(it.second) }, { rank[it.first.status] ?: 1 }, { it.first.name.lowercase() }))
     BlackDialog(title = title, onDismiss = onDismiss, buttons = { PillButton("Close", onDismiss, Modifier.weight(1f), height = 46.dp) }) {
         Column {
-            Field(query, { query = it }, Modifier.fillMaxWidth(), placeholder = "Search name or muscle")
-            LazyColumn(Modifier.heightIn(max = 420.dp).padding(top = 8.dp)) {
-                if (query.isNotBlank() && list.none { it.name.equals(query.trim(), true) }) {
+            Field(query, { query = it }, Modifier.fillMaxWidth(), placeholder = "Search exercises")
+            // Muscle groups: tap one to see only those exercises.
+            Row(Modifier.padding(top = 10.dp).horizontalScroll(androidx.compose.foundation.rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                cats.forEach { c ->
+                    val on = c == cat
+                    Pressable({ cat = c }, Modifier.height(34.dp), shape = Pill, fill = if (on) Ink.Text else Ink.Surface) {
+                        Text(c, style = T.Subhead.copy(fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal), color = if (on) Ink.Black else Ink.TextMid, modifier = Modifier.padding(horizontal = 14.dp))
+                    }
+                }
+            }
+            LazyColumn(Modifier.heightIn(max = 420.dp).padding(top = 4.dp)) {
+                if (query.isNotBlank() && list.none { it.first.name.equals(query.trim(), true) }) {
                     item {
                         Text("New exercise: “${query.trim()}”", style = T.Body, color = Ink.Text, modifier = Modifier.fillMaxWidth().clickable { onPick(query.trim()) }.padding(vertical = 14.dp))
                     }
                 }
-                itemsIndexed(list) { i, ex ->
-                    if (i > 0 || query.isNotBlank()) Box(Modifier.fillMaxWidth().height(1.dp).background(Ink.Hairline))
-                    Column(Modifier.fillMaxWidth().clickable { onPick(ex.name) }.padding(vertical = 11.dp)) {
+                itemsIndexed(list) { i, (ex, c) ->
+                    // A heading at the start of each muscle group.
+                    if (i == 0 || list[i - 1].second != c) {
+                        Text(c.uppercase(), style = T.Caption.copy(letterSpacing = 0.8.sp), color = Ink.TextDim, modifier = Modifier.padding(top = 16.dp, bottom = 2.dp))
+                    } else Box(Modifier.fillMaxWidth().height(1.dp).background(Ink.Hairline))
+                    Column(Modifier.fillMaxWidth().clickable { onPick(ex.name) }.padding(vertical = 10.dp)) {
                         Text(ex.name, style = T.Body, color = if (ex.status == "dropped") Ink.TextDim else Ink.Text)
                         Text(
-                            listOf(ex.muscleGroup, ex.status.takeIf { it != "active" && it != "library" }.orEmpty()).filter { it.isNotBlank() }.joinToString(" · "),
-                            style = T.Footnote, color = Ink.TextDim,
+                            listOf(ex.muscleGroup.replace(" / ", "  +  "), ex.equipment, ex.status.takeIf { it != "active" && it != "library" }.orEmpty()).filter { it.isNotBlank() }.joinToString(" · "),
+                            style = T.Footnote, color = Ink.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
