@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.graphics.StrokeCap
@@ -452,9 +453,9 @@ fun PrBadge() {
 
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-fun GymPills(names: List<String>, selected: String, onSelect: (String) -> Unit, climbing: Boolean = false) {
-    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        names.forEach { n ->
+fun GymPills(names: List<String>, selected: String, onSelect: (String) -> Unit, climbing: Boolean = false, oneLine: Boolean = false) {
+    // oneLine: a single row that scrolls sideways, to save height (Today).
+    val pills: @Composable () -> Unit = { names.forEach { n ->
             val on = n == selected
             // "+" is an action (add a gym): grey outline, nothing inside.
             val action = n.startsWith("+")
@@ -466,8 +467,9 @@ fun GymPills(names: List<String>, selected: String, onSelect: (String) -> Unit, 
                 if (action) Text("+", style = T.Headline, color = Ink.TextMid)
                 else Text(n, style = T.Subhead.copy(fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal), color = if (on) Ink.Black else Ink.TextMid, modifier = Modifier.padding(horizontal = 14.dp))
             }
-        }
-    }
+        } }
+    if (oneLine) Row(Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) { pills() }
+    else androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { pills() }
 }
 
 @Composable

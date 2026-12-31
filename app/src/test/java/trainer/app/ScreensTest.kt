@@ -8,6 +8,10 @@ import app.cash.paparazzi.Paparazzi
 import org.junit.Rule
 import androidx.compose.foundation.background
 import org.junit.Test
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material.icons.filled.Home
 import trainer.app.ui.SetEditor
 import trainer.app.ui.TodayScreen
 import trainer.app.ui.SettingsScreen
@@ -26,7 +30,7 @@ import java.time.LocalDate
 /** Renders screens to PNG (no device needed) to check the look. Run: ./gradlew :app:recordPaparazziRelease */
 class ScreensTest {
     @get:Rule
-    val paparazzi = Paparazzi(deviceConfig = DeviceConfig.PIXEL_6, theme = "android:Theme.Material.NoActionBar")
+    val paparazzi = Paparazzi(deviceConfig = PIXEL_10, theme = "android:Theme.Material.NoActionBar")
 
     private fun g(vararg rows: List<Any>) = tableToRows(rows.map { r -> r.map { it.toString() } })
 
@@ -52,6 +56,14 @@ class ScreensTest {
             Tabs.GYMS to g(listOf("gym", "type"), listOf("Home gym", "gym"), listOf("Boulder spot", "climbing"), listOf("Big wall", "both")),
         ),
     )
+
+    @Test
+    fun todayOnPixel10() {
+        val repo = Repository(paparazzi.context)
+        val real = data.withOp(Op(900, Tabs.GYMS, Op.UPSERT, mapOf("gym" to "Allez Up Mile End", "type" to "both")))
+            .withOp(Op(901, Tabs.GYMS, Op.UPSERT, mapOf("gym" to "Allez Up Pointe-Saint-Charles", "type" to "both")))
+        paparazzi.snapshot { Themed { InApp("today") { TodayScreen(repo, AppState(data = real, settings = Settings("x", "y", "Home gym")), onOpenWorkout = {}) } } }
+    }
 
     @Test
     fun today() {
@@ -148,7 +160,7 @@ class ScreensTest {
 /** The Progression tab is long; render it on a tall screen so the preview shows all of it. */
 class ProgressionPreviewTest {
     @get:Rule
-    val paparazzi = Paparazzi(deviceConfig = DeviceConfig.PIXEL_6, theme = "android:Theme.Material.NoActionBar")
+    val paparazzi = Paparazzi(deviceConfig = PIXEL_10, theme = "android:Theme.Material.NoActionBar")
 
     private val data = TrainingData(
         mapOf(
@@ -190,6 +202,9 @@ class ProgressionPreviewTest {
         listOf("2026-07-02" to 150.0, "2026-08-10" to 148.5, "2026-09-01" to 147.0, "2026-10-19" to 149.0, "2026-11-05" to 146.2, "2026-11-19" to 145.6, "2026-12-14" to 144.8)
             .forEach { (dt, w) -> d = d.withOp(Op(id++, Tabs.BODY_WEIGHT, Op.UPSERT, trainer.core.BodyWeight(LocalDate.parse(dt), w).toRow())) }
         paparazzi.snapshot("top") { Themed { ProgressionScreen(AppState(data = d), today = LocalDate.parse("2026-12-17")) } }
+        for (sec in listOf("volume", "muscles", "climbing", "weight")) paparazzi.snapshot("pixel10_$sec") {
+            Themed { InApp("progress") { ProgressionScreen(AppState(data = d), today = LocalDate.parse("2026-12-17"), initialSection = sec) } }
+        }
 
     }
 }
@@ -209,5 +224,27 @@ fun Themed(content: @androidx.compose.runtime.Composable () -> Unit) {
     }
     androidx.compose.runtime.CompositionLocalProvider(androidx.activity.compose.LocalActivityResultRegistryOwner provides owner) {
         TrainingTheme(content)
+    }
+}
+
+/** Google Pixel 10: 1080 x 2424 px at 420 dpi, i.e. 411 x 923 dp. */
+val PIXEL_10 = DeviceConfig.PIXEL_6.copy(screenHeight = 2424, screenWidth = 1080)
+
+/** A screen as it really appears: status bar on top, the app's tab bar and the gesture bar below. */
+@androidx.compose.runtime.Composable
+fun InApp(tab: String, content: @androidx.compose.runtime.Composable () -> Unit) {
+    androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.fillMaxSize().background(trainer.app.ui.Ink.Black)) {
+        androidx.compose.foundation.layout.Spacer(androidx.compose.ui.Modifier.height(44.dp))
+        androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.weight(1f)) { content() }
+        androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxWidth().height(1.dp).background(trainer.app.ui.Ink.Line))
+        androidx.compose.material3.NavigationBar(containerColor = trainer.app.ui.Ink.Black, tonalElevation = 0.dp) {
+            val colors = androidx.compose.material3.NavigationBarItemDefaults.colors(
+                selectedIconColor = trainer.app.ui.Ink.Text, selectedTextColor = trainer.app.ui.Ink.Text,
+                unselectedIconColor = trainer.app.ui.Ink.TextDim, unselectedTextColor = trainer.app.ui.Ink.TextDim, indicatorColor = trainer.app.ui.Ink.SurfaceHi,
+            )
+            listOf("today" to "Today", "history" to "History", "progress" to "Progression", "settings" to "Settings").forEach { (k, l) ->
+                NavigationBarItem(selected = k == tab, onClick = {}, icon = { androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Default.Home, null) }, label = { androidx.compose.material3.Text(l) }, colors = colors)
+            }
+        }
     }
 }

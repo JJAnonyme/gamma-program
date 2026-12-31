@@ -5,6 +5,7 @@ import trainer.app.activitiesOn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -113,7 +114,8 @@ fun TodayScreen(repo: Repository, state: AppState, onOpenWorkout: () -> Unit) {
     }
     Box(Modifier.fillMaxSize().background(Ink.Black)) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = if (sticky != null) 96.dp else 32.dp)) {
-        LargeTitle("Today", today.format(DateTimeFormatter.ofPattern("EEEE d MMMM")))
+        // Compact header: the date, and the sync state (tap to sync). The workout below is the headline.
+        TodayHeader(today, repo, state)
 
         UpdateBanner(state)
 
@@ -149,11 +151,11 @@ fun TodayScreen(repo: Repository, state: AppState, onOpenWorkout: () -> Unit) {
             val liftGyms = data.gyms.filter { it.forLifting }
             run {
                 SectionHeader("Gym")
-                Box(Modifier.padding(horizontal = Margin)) {
+                Box(Modifier.padding(start = Margin)) {
                     GymPills(liftGyms.map { it.name } + NEW_GYM, gym, { picked ->
                         if (picked == NEW_GYM) newGym = trainer.core.Gym("", "gym")
                         else { gym = if (gym == picked) "" else picked; located = false }
-                    })
+                    }, oneLine = true)
                 }
                 if (located) SectionFooter("Picked from your location")
             }
@@ -181,7 +183,8 @@ fun TodayScreen(repo: Repository, state: AppState, onOpenWorkout: () -> Unit) {
             }
         }
 
-        if (state.settings.connected) SyncFooter(repo, state)
+        // Sync lives in the header; a problem still shows here, where it's noticed.
+        if (state.settings.connected && state.sync.error != null) SyncFooter(repo, state)
     }
     sticky?.let { (label, action) ->
         Box(
@@ -218,7 +221,7 @@ private fun Hero(kicker: String, title: String, detail: String, preview: String?
         Spacer(Modifier.height(4.dp))
         Text(title, style = T.Title.copy(fontWeight = FontWeight.Bold), color = Ink.Text)
         Text(detail, style = T.Subhead, color = Ink.TextMid, modifier = Modifier.padding(top = 2.dp))
-        if (preview != null) Text(preview, style = T.Footnote, color = Ink.TextDim, modifier = Modifier.padding(top = 10.dp))
+        if (preview != null) Text(preview, style = T.Footnote, color = Ink.TextDim, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
         if (button != null) {
             Spacer(Modifier.height(20.dp))
             PillButton(button.first, button.second, Modifier.fillMaxWidth(), style = Btn.Primary, height = 56.dp)
@@ -416,6 +419,25 @@ private fun Welcome(onSignIn: () -> Unit, status: String?) {
         Text(
             status ?: "Your data stays in your own Google Drive.", style = T.Footnote, color = Ink.TextDim,
             textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = 12.dp, bottom = 28.dp),
+        )
+    }
+}
+
+@Composable
+private fun TodayHeader(today: LocalDate, repo: Repository?, state: AppState) {
+    val s = state.sync
+    val (label, color) = when {
+        !state.settings.connected -> "Not synced" to Ink.TextDim
+        s.running -> "Syncing…" to Ink.TextDim
+        s.error != null -> "Sync problem" to Ink.RedBright
+        state.data.pending.isNotEmpty() -> "Saving…" to Ink.TextDim
+        else -> "Synced" to Ink.TextDim
+    }
+    Row(Modifier.fillMaxWidth().padding(start = Margin, end = 8.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(today.format(DateTimeFormatter.ofPattern("EEEE d MMMM")).uppercase(), style = T.Caption.copy(letterSpacing = 0.8.sp), color = Ink.TextDim, modifier = Modifier.weight(1f))
+        Text(
+            label, style = T.Caption, color = color,
+            modifier = Modifier.clip(Pill).clickable(enabled = repo != null && state.settings.connected) { repo?.requestSync(0) }.padding(horizontal = 10.dp, vertical = 8.dp),
         )
     }
 }

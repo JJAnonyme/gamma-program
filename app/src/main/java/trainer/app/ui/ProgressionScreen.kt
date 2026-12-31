@@ -80,6 +80,7 @@ fun ProgressionScreen(
     onLogWeight: (BodyWeight) -> Unit = {},
     onDeleteWeight: (LocalDate) -> Unit = {},
     scroll: androidx.compose.foundation.ScrollState = rememberScrollState(),
+    initialSection: String = "volume",
 ) {
     val data = state.data
     val sessions = data.sessions
@@ -92,7 +93,7 @@ fun ProgressionScreen(
     // One section at a time instead of one long page.
     val sections = listOf("volume" to "Volume", "muscles" to "Muscles") +
         (if (state.climbingOn) listOf("climbing" to "Climbing") else emptyList()) + listOf("weight" to "Weight")
-    var section by remember { mutableStateOf("volume") }
+    var section by remember { mutableStateOf(initialSection) }
     if (sections.none { it.first == section }) section = "volume"
     Box(Modifier.fillMaxSize().background(Ink.Black)) {
     Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(bottom = 100.dp)) {
@@ -117,7 +118,6 @@ fun ProgressionScreen(
                 WeeklyVolumeCard(state, today)
                 SectionHeader("Volume by workout")
                 WorkoutTrendCard(state)
-                SectionFooter("Volume is weight × reps for every logged set. Bodyweight sets aren't counted.")
             }
             "muscles" -> {
                 SectionHeader("Sets per muscle")
@@ -188,7 +188,7 @@ private fun WeeklyVolumeCard(state: AppState, today: LocalDate) {
         )
         val max = weeks.maxOf { it.volumeLb }.coerceAtLeast(1.0)
         Canvas(
-            Modifier.fillMaxWidth().height(150.dp).padding(top = 14.dp).pointerInput(weeks) {
+            Modifier.fillMaxWidth().height(110.dp).padding(top = 10.dp).pointerInput(weeks) {
                 detectTapGestures { o -> sel = (o.x / (size.width / weeks.size)).toInt().coerceIn(0, weeks.lastIndex) }
             },
         ) {
@@ -218,7 +218,6 @@ private fun WeeklyVolumeCard(state: AppState, today: LocalDate) {
                 }
             }
         }
-        Text("Top line: ${lb(max)}", style = T.Caption, color = Ink.TextDim, modifier = Modifier.padding(top = 4.dp))
     }
 }
 
@@ -270,7 +269,7 @@ private fun WorkoutTrendCard(state: AppState) {
         val top = hi + span * 0.15
         val bottom = (lo - span * 0.15).coerceAtLeast(0.0)
         Canvas(
-            Modifier.fillMaxWidth().height(150.dp).padding(top = 16.dp, bottom = 4.dp).pointerInput(trend) {
+            Modifier.fillMaxWidth().height(110.dp).padding(top = 10.dp, bottom = 4.dp).pointerInput(trend) {
                 detectTapGestures { o ->
                     val step = size.width / (trend.size - 1).coerceAtLeast(1)
                     sel = Math.round(o.x / step).coerceIn(0, trend.lastIndex)
