@@ -21,6 +21,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -106,13 +107,20 @@ fun TodayScreen(repo: Repository, state: AppState, onOpenWorkout: () -> Unit) {
         data.program.isNotEmpty() && suggestion.workout != null -> suggestion.workout!!.let { sw -> "Start workout $sw" to { start(sw) } }
         else -> null
     }
+    if (!state.settings.connected && data.program.isEmpty()) {
+        Welcome(signIn, signInStatus)
+        return
+    }
     Box(Modifier.fillMaxSize().background(Ink.Black)) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = if (sticky != null) 96.dp else 32.dp)) {
         LargeTitle("Today", today.format(DateTimeFormatter.ofPattern("EEEE d MMMM")))
 
         UpdateBanner(state)
 
-        if (data.program.isEmpty()) Welcome(state.settings.connected, signInStatus)
+        if (data.program.isEmpty()) {
+            SectionHeader("Almost there")
+            Group { GroupRow("Your sheet is connected", "Your program shows up here after the first sync.") }
+        }
 
         val active = state.active
         if (active != null) {
@@ -387,28 +395,27 @@ private fun activitySports(data: trainer.core.TrainingData): List<String> {
 
 private const val NEW_GYM = "+"
 
-/** First launch: what the app is and what signing in does. */
+/** First launch: the logo, one line about the app, and the sign-in button in thumb reach. */
 @Composable
-private fun Welcome(connected: Boolean, status: String?) {
-    Column(Modifier.padding(horizontal = Margin).padding(top = 28.dp)) {
-        Text(if (connected) "Almost there" else "Welcome", style = T.Title.copy(fontWeight = FontWeight.Bold), color = Ink.Text)
-        Text(
-            if (connected) "Your sheet is connected. Your program appears here after the first sync."
-            else "Log your workouts in a few taps, with a rest timer, progress charts and a plan that adapts to you.",
-            style = T.Body, color = Ink.TextMid, modifier = Modifier.padding(top = 8.dp),
+private fun Welcome(onSignIn: () -> Unit, status: String?) {
+    Column(
+        Modifier.fillMaxSize().background(Ink.Black).statusBarsPadding().padding(horizontal = Margin),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Spacer(Modifier.weight(1f))
+        androidx.compose.foundation.Image(
+            androidx.compose.ui.res.painterResource(trainer.app.R.drawable.ic_launcher_fg), null, Modifier.size(150.dp),
         )
-        if (!connected) {
-            listOf(
-                "1" to "Sign in with Google. The app makes a sheet called “Gamma Program Data” in your Google Drive, with a starter program.",
-                "2" to "Your data stays in your Drive. The app can only see the files it made.",
-                "3" to "Give your AI assistant the setup guide you were sent and it becomes your coach: it asks about your goals and builds your program in that sheet.",
-            ).forEach { (n, t) ->
-                Row(Modifier.padding(top = 18.dp)) {
-                    Text(n, style = T.Headline, color = Ink.Accent, modifier = Modifier.width(24.dp))
-                    Text(t, style = T.Subhead, color = Ink.TextMid)
-                }
-            }
-        }
-        if (status != null) Text(status, style = T.Footnote, color = Ink.TextDim, modifier = Modifier.padding(top = 18.dp))
+        Text("Gamma Program", style = T.LargeTitle.copy(fontWeight = FontWeight.Bold), color = Ink.Text, modifier = Modifier.padding(top = 4.dp))
+        Text(
+            "Log workouts in a few taps.\nGet a plan that adapts to you.", style = T.Body, color = Ink.TextMid,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = 10.dp),
+        )
+        Spacer(Modifier.weight(1.3f))
+        PillButton("Sign in with Google", onSignIn, Modifier.fillMaxWidth(), style = Btn.Primary, height = 56.dp)
+        Text(
+            status ?: "Your data stays in your own Google Drive.", style = T.Footnote, color = Ink.TextDim,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = 12.dp, bottom = 28.dp),
+        )
     }
 }
