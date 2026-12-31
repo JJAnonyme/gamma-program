@@ -109,6 +109,12 @@ class ScreensTest {
     }
 
     @Test
+    fun editWorkout() {
+        val sess = trainer.core.Session("2026-12-29-1", LocalDate.parse("2026-12-29"), "B", "done", gym = "Home gym", durationMin = 20)
+        paparazzi.snapshot { Themed { trainer.app.ui.EditEntryDialog(trainer.app.ui.Entry.S(sess), data, LocalDate.parse("2026-12-30"), {}) { _, _, _, _, _, _ -> } } }
+    }
+
+    @Test
     fun welcome() {
         val repo = Repository(paparazzi.context)
         paparazzi.snapshot { Themed { TodayScreen(repo, AppState(), onOpenWorkout = {}) } }

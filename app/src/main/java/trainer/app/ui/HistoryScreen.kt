@@ -1,5 +1,10 @@
 package trainer.app.ui
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,7 +39,7 @@ import trainer.core.fmtNum
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
-private sealed interface Entry {
+internal sealed interface Entry {
     val date: LocalDate
     val key: String
 
@@ -57,6 +62,7 @@ fun HistoryScreen(repo: Repository?, state: AppState, today: java.time.LocalDate
     val byMonth = entries.groupBy { it.date.withDayOfMonth(1) }
     val open = remember { mutableStateMapOf<String, Boolean>() }
     var deleting by remember { mutableStateOf<Entry?>(null) }
+    var editing by remember { mutableStateOf<Entry?>(null) }
     val context = androidx.compose.ui.platform.LocalContext.current
     var photoFor by remember { mutableStateOf<Pair<String, String>?>(null) } // tab to key
     var photoVersion by remember { mutableStateOf(0) }
@@ -81,6 +87,16 @@ fun HistoryScreen(repo: Repository?, state: AppState, today: java.time.LocalDate
             }
             open.remove(e.key)
             deleting = null
+        }
+    }
+
+    editing?.let { e ->
+        EditEntryDialog(e, data, today, onDismiss = { editing = null }) { date, name, gym, minutes, intensity, notes ->
+            when (e) {
+                is Entry.S -> repo?.editSession(e.s.id, date, name, gym, minutes, notes)
+                is Entry.A -> repo?.editActivity(e.a.id, date, name, minutes, intensity, gym, notes)
+            }
+            editing = null
         }
     }
 
@@ -111,7 +127,7 @@ fun HistoryScreen(repo: Repository?, state: AppState, today: java.time.LocalDate
                                     below = if (!isOpen) null else ({
                                         Column(Modifier.padding(start = 52.dp)) {
                                             PhotoRow(repo, e.a.id, e.a.photo, photoVersion) { pickFor("Activities", e.a.id) }
-                                            DeleteLink("Delete activity") { deleting = e }
+                                            EditDeleteRow(onEdit = { editing = e }, deleteText = "Delete activity") { deleting = e }
                                         }
                                     }),
                                 )
@@ -146,7 +162,7 @@ fun HistoryScreen(repo: Repository?, state: AppState, today: java.time.LocalDate
                                             if (e.s.stravaId.isNotBlank() && !e.s.stravaId.startsWith("error")) {
                                                 Text("Posted to Strava", style = T.Footnote, color = Ink.TextDim, modifier = Modifier.padding(top = 4.dp))
                                             }
-                                            DeleteLink("Delete workout", Modifier.padding(top = 6.dp)) { deleting = e }
+                                            EditDeleteRow(Modifier.padding(top = 6.dp), onEdit = { editing = e }, deleteText = "Delete workout") { deleting = e }
                                         }
                                     }),
                                 )
@@ -212,3 +228,79 @@ private fun DateBadge(date: LocalDate, accent: androidx.compose.ui.graphics.Colo
         Text(date.format(DateTimeFormatter.ofPattern("EEE")).uppercase(), style = T.Caption, color = Ink.TextDim)
     }
 }
+
+@Composable
+private fun EditDeleteRow(modifier: Modifier = Modifier, onEdit: () -> Unit, deleteText: String, onDelete: () -> Unit) {
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        PillButton("Edit", onEdit, height = 38.dp)
+        PillButton(deleteText, onDelete, style = Btn.Quiet)
+    }
+}
+
+/** Change the date (the main reason: logged on the wrong day), name, gym, minutes and notes. */
+@Composable
+internal fun EditEntryDialog(
+    entry: Entry,
+    data: trainer.core.TrainingData,
+    today: LocalDate,
+    onDismiss: () -> Unit,
+    onSave: (date: LocalDate, name: String, gym: String, minutes: Int?, intensity: String, notes: String) -> Unit,
+) {
+    val isSession = entry is Entry.S
+    var date by remember { mutableStateOf(entry.date) }
+    var name by remember { mutableStateOf(when (entry) { is Entry.S -> entry.s.workout; is Entry.A -> entry.a.sport }) }
+    var gym by remember { mutableStateOf(when (entry) { is Entry.S -> entry.s.gym; is Entry.A -> entry.a.gym }) }
+    var minutes by remember { mutableStateOf((when (entry) { is Entry.S -> entry.s.durationMin; is Entry.A -> entry.a.durationMin })?.toString() ?: "") }
+    var intensity by remember { mutableStateOf((entry as? Entry.A)?.a?.intensity ?: "") }
+    var notes by remember { mutableStateOf(when (entry) { is Entry.S -> entry.s.notes; is Entry.A -> entry.a.notes }) }
+    val climbing = (entry as? Entry.A)?.a?.sport == "climbing"
+    val gyms = data.gyms.filter { if (climbing) it.forClimbing else it.forLifting }.map { it.name }
+    val names = if (isSession) (data.workoutNames + data.sessions.map { it.workout }).distinct().filter { it.isNotBlank() } else emptyList()
+
+    BlackDialog(
+        title = if (isSession) "Edit workout" else "Edit activity",
+        onDismiss = onDismiss,
+        buttons = {
+            PillButton("Cancel", onDismiss, Modifier.weight(1f), height = 46.dp)
+            PillButton("Save", { onSave(date, name, gym, minutes.trim().toIntOrNull(), intensity, notes) }, Modifier.weight(1f), style = Btn.Primary, height = 46.dp)
+        },
+    ) {
+        Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+            // Date: one day back or forward per tap (never after today).
+            Label("Date")
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Pressable({ date = date.minusDays(1) }, Modifier.size(44.dp), shape = CircleShape) { Text("‹", style = T.Title2, color = Ink.Text) }
+                Text(
+                    date.format(DateTimeFormatter.ofPattern("EEE d MMM yyyy")), style = T.Headline, color = Ink.Text,
+                    textAlign = TextAlign.Center, modifier = Modifier.weight(1f),
+                )
+                Pressable({ if (date < today) date = date.plusDays(1) }, Modifier.size(44.dp), shape = CircleShape) {
+                    Text("›", style = T.Title2, color = if (date < today) Ink.Text else Ink.TextDim)
+                }
+            }
+            if (isSession && names.isNotEmpty()) {
+                Label("Workout")
+                GymPills(names, name, { name = it }, oneLine = true)
+            } else if (!isSession) {
+                Label("Sport")
+                Field(name, { name = it }, Modifier.fillMaxWidth())
+            }
+            if (gyms.isNotEmpty()) {
+                Label(if (climbing) "Climbing gym" else "Gym")
+                GymPills(gyms, gym, { gym = if (gym == it) "" else it }, climbing = climbing, oneLine = true)
+            }
+            Label("Minutes")
+            Field(minutes, { minutes = it.filter(Char::isDigit) }, Modifier.fillMaxWidth(), keyboardType = androidx.compose.ui.text.input.KeyboardType.Number)
+            if (!isSession) {
+                Label("Intensity")
+                GymPills(listOf("easy", "moderate", "hard"), intensity, { intensity = if (intensity == it) "" else it }, oneLine = true)
+            }
+            Label("Notes")
+            Field(notes, { notes = it }, Modifier.fillMaxWidth(), singleLine = false, minLines = 2)
+        }
+    }
+}
+
+@Composable
+private fun Label(text: String) =
+    Text(text.uppercase(), style = T.Caption.copy(letterSpacing = 0.8.sp), color = Ink.TextDim, modifier = Modifier.padding(top = 14.dp, bottom = 6.dp))

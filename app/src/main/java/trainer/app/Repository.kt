@@ -316,6 +316,31 @@ class Repository(context: Context) {
         queue(Tabs.SESSIONS, Op.DELETE, mapOf("session_id" to sessionId))
     }
 
+    /**
+     * Fix a past workout: date, workout, gym, minutes, notes. Only those columns change (photo and Strava
+     * stay). Moving the date moves its sets too; the session id stays the same.
+     */
+    fun editSession(sessionId: String, date: LocalDate, workout: String, gym: String, durationMin: Int?, notes: String) {
+        val s = _state.value
+        val old = s.data.sessions.firstOrNull { it.id == sessionId } ?: return
+        queue(Tabs.SESSIONS, Op.UPSERT, mapOf(
+            "session_id" to sessionId, "date" to date.toString(), "workout" to workout.trim(), "gym" to gym,
+            "duration_min" to (durationMin?.toString() ?: ""), "notes" to notes.trim(),
+        ))
+        if (date != old.date) s.data.logs.filter { it.sessionId == sessionId }.forEach { l ->
+            queue(Tabs.LOG, Op.UPSERT, mapOf("session_id" to sessionId, "exercise" to l.exercise, "set" to l.set.toString(), "date" to date.toString()))
+        }
+    }
+
+    /** Fix a logged activity: date, sport, minutes, intensity, gym, notes. */
+    fun editActivity(id: String, date: LocalDate, sport: String, minutes: Int?, intensity: String, gym: String, notes: String) {
+        if (id.isBlank()) return
+        queue(Tabs.ACTIVITIES, Op.UPSERT, mapOf(
+            "id" to id, "date" to date.toString(), "sport" to sport.trim().lowercase(), "duration_min" to (minutes?.toString() ?: ""),
+            "intensity" to intensity, "gym" to gym, "notes" to notes.trim(),
+        ))
+    }
+
     fun deleteActivity(id: String) {
         if (id.isBlank()) return
         queue(Tabs.ACTIVITIES, Op.DELETE, mapOf("id" to id))
